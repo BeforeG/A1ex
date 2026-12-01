@@ -43,8 +43,8 @@
 | 编号 | 任务 | 状态 |
 | --- | --- | --- |
 | M1-1 | 目录解析、`bootstrap.json`、更换与复制数据目录 | 已完成（PR #10 已合并） |
-| M1-2 | SQLite、Flyway 初始表 | 进行中 |
-| M1-3 | 本地访问安全（令牌、Host/Origin 校验） | 未开始 |
+| M1-2 | SQLite、Flyway 初始表 | 已完成（PR #11 已合并） |
+| M1-3 | 本地访问安全（令牌、Host/Origin 校验） | 进行中 |
 | M1-4 | 首次启动向导与设置页 | 未开始 |
 
 ## M1-1 说明
@@ -66,6 +66,17 @@
 - 依赖：`sqlite-jdbc` 与 `flyway-core` 由 Spring Boot BOM 管版本（Boot 4.2.0 的 Flyway 是 12.11.0）。Flyway 13/12 没有独立的 SQLite 模块，SQLite 支持在 `flyway-core` 里。
 - 测试：`agent-infra` 34 个（新增 5 个迁移测试：建表、幂等、重连后数据仍在、URL 参数、外键真的生效），`agent-app` 8 个（新增 3 个：空目录自动建库建表、重启后数据保留、外键在应用连接上生效）。
 - 踩坑：WAL 模式下临时目录里的 `agent.db-wal` 在上下文关闭后可能仍被占用，测试清理改成「尽力而为」，否则清理异常会把测试判失败。
+
+## M1-3 说明
+
+- 启动时生成 43 字符随机启动令牌（32 字节，Base64URL），控制台打印 `http://127.0.0.1:<port>/auth?token=…`。
+- `/auth` 用启动令牌换 **HttpOnly + SameSite=Strict** 的 `a1ex_session` Cookie，同时换掉旧会话，然后 302 回首页；令牌不再出现在后续请求里。
+- `LocalAccessFilter`（最高优先级）三类拒绝：Host 不是本机 → 403；Origin 存在但不是本机来源 → 403（可配置 `a1ex.security.extra-origins` 放行开发端口）；无有效会话 → 401。放行 `/auth`、`/api/health`、`/favicon.ico`、`/assets/**`。
+- 附加响应头：`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`；`/auth` 带 `Cache-Control: no-store`。
+- 没用 Spring Security：规则少，手写更清楚；Cookie 用 `ResponseCookie` 生成。
+- 开发模式：`application-dev.yml` 把 `http://127.0.0.1:5173` 加入允许来源，Vite 代理改为 `changeOrigin: true` 并转发 `/auth`。
+- 测试：`agent-app` 19 个（新增 11 个：无 Cookie 401、健康检查免令牌、坏 Host 403、坏 Origin 403、错误令牌 401、令牌换 Cookie、带 Cookie 200、伪造 Cookie 401、令牌随机性、开发来源放行、临时配置目录不污染家目录）。
+- 真机验收：`--server.port=8099` 启动后 curl 验证 401/200/403/403/302+cookie/200 全对。
 
 ## M0-4 说明
 

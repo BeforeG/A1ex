@@ -42,17 +42,33 @@ web/
 
 Vue 用「响应式」代替手动刷新界面：**只要改了 `ref`/`computed` 的值，界面上用到它的地方会自动重画**，不需要 `model.addAttribute` 之类的动作。
 
+## 本地访问控制（先看这个，否则打开是 401）
+
+后端只接受带会话 Cookie 的请求。启动时控制台会打印一条入口链接：
+
+```
+在浏览器打开以下链接进入 A1ex：http://127.0.0.1:8080/auth?token=xxxxxxxx
+```
+
+打开它，后端会把一次性令牌换成 **HttpOnly + SameSite=Strict** 的 `a1ex_session` Cookie，然后跳回首页。之后直接访问 `http://127.0.0.1:8080/` 就行。
+
+- 直接打开根地址而没有 Cookie：401，提示用启动链接进入（这是设计，不是 bug）。
+- Host 不是 `127.0.0.1` / `localhost` / `[::1]`：403（防 DNS rebinding）。
+- Origin 存在但不是本机来源：403（防跨站请求）。
+- `/api/health` 与静态资源不需要会话，方便探活和首屏加载。
+
 ## 这条请求链路（首页健康检查）
 
-1. 浏览器打开 `http://127.0.0.1:8080/` → Spring Boot 返回 jar 里的 `static/index.html`。
-2. `index.html` 加载 `assets/index-*.js`，执行 `src/main.ts`：注册 Pinia、路由、Element Plus，挂载 `App.vue`。
-3. 路由匹配到 `/`，渲染 `views/HomeView.vue`。
-4. `onMounted` 里调用 `useAppStore().refreshHealth()`。
-5. `stores/app.ts` 把 `loading` 置 true，调用 `api/client.ts` 的 `fetchHealth()`。
-6. `fetchHealth()` 请求 `GET /api/health`（相对路径；开发时 Vite 代理转发到 8080）。
-7. 后端 `HealthController.health()` 返回 `{"status":"ok","name":"a1ex","version":"x"}`。
-8. store 把结果写进 `health`、关掉 `loading`；`HomeView` 的模板自动更新标签、服务名、版本。
-9. 失败时（网络错误、HTTP 非 2xx），store 记录 `error`，页面显示红色提示与「无法连接」。
+1. 浏览器打开 `/auth?token=…` → `LocalAuthController` 换发 Cookie 并 302 到 `/`。
+2. Spring Boot 返回 jar 里的 `static/index.html`。
+3. `index.html` 加载 `assets/index-*.js`，执行 `src/main.ts`：注册 Pinia、路由、Element Plus，挂载 `App.vue`。
+4. 路由匹配到 `/`，渲染 `views/HomeView.vue`。
+5. `onMounted` 里调用 `useAppStore().refreshHealth()`。
+6. `stores/app.ts` 把 `loading` 置 true，调用 `api/client.ts` 的 `fetchHealth()`。
+7. `fetchHealth()` 请求 `GET /api/health`（相对路径；开发时 Vite 代理转发到 8080）。
+8. 后端 `HealthController.health()` 返回 `{"status":"ok","name":"a1ex","version":"x"}`。
+9. store 把结果写进 `health`、关掉 `loading`；`HomeView` 的模板自动更新标签、服务名、版本。
+10. 失败时（网络错误、HTTP 非 2xx），store 记录 `error`，页面显示红色提示与「无法连接」。
 
 `useAppStore()` 返回的对象可以在任意组件里调用，拿到的是同一份状态（等价于 Spring 单例 Bean）。
 
@@ -62,13 +78,15 @@ Vue 用「响应式」代替手动刷新界面：**只要改了 `ref`/`computed`
 # 方式一：一体化（构建后从 jar 启动，只需要一条命令）
 ./mvnw verify
 java -jar agent-app/target/agent-app-0.0.1-SNAPSHOT.jar
-# 打开 http://127.0.0.1:8080
+# 打开控制台打印的 http://127.0.0.1:8080/auth?token=… 链接
 
 # 方式二：前端热更新（改了 .vue 立即生效，不用重新打包）
-./mvnw -pl agent-app spring-boot:run     # 终端 1：后端 8080
-cd web && npm install && npm run dev     # 终端 2：前端 5173，/api 自动转发
-# 打开 http://127.0.0.1:5173
+./mvnw -pl agent-app spring-boot:run -Dspring-boot.run.profiles=dev   # 终端 1：后端 8080
+cd web && npm install && npm run dev                                  # 终端 2：前端 5173
+# 打开控制台里的链接，把端口 8080 换成 5173（/auth 与 /api 都会被代理到后端）
 ```
+
+`dev` 配置（`agent-app/src/main/resources/application-dev.yml`）只做一件事：把 `http://127.0.0.1:5173` 加进允许的 Origin，否则跨端口的请求会被 403 挡掉。
 
 首次 `npm install` 需要联网；Maven 打包时由 `frontend-maven-plugin` 自动下载 Node（版本写在父 `pom.xml` 的 `node.version`），不需要本机装 Node。
 
