@@ -7,12 +7,22 @@ import io.github.beforeg.a1ex.app.tool.ToolApprovalService;
 import io.github.beforeg.a1ex.core.model.ModelProvider;
 import io.github.beforeg.a1ex.core.tool.PermissionPolicy;
 import io.github.beforeg.a1ex.core.tool.ToolRegistry;
+import io.github.beforeg.a1ex.infra.config.DataDirectory;
 import io.github.beforeg.a1ex.infra.conversation.MessageRepository;
 import io.github.beforeg.a1ex.infra.model.DeepSeekModelProvider;
 import io.github.beforeg.a1ex.infra.security.ApiKeyStore;
 import io.github.beforeg.a1ex.infra.settings.SettingsRepository;
+import io.github.beforeg.a1ex.infra.settings.WorkspaceStore;
 import io.github.beforeg.a1ex.infra.tool.CurrentTimeTool;
+import io.github.beforeg.a1ex.infra.tool.DeleteFileTool;
+import io.github.beforeg.a1ex.infra.tool.ListFilesTool;
+import io.github.beforeg.a1ex.infra.tool.ReadFileTool;
+import io.github.beforeg.a1ex.infra.tool.SearchFilesTool;
 import io.github.beforeg.a1ex.infra.tool.ToolAuditRepository;
+import io.github.beforeg.a1ex.infra.tool.WriteFileTool;
+import io.github.beforeg.a1ex.infra.workspace.WorkspaceFileService;
+import io.github.beforeg.a1ex.infra.workspace.WorkspacePathGuard;
+import java.nio.file.Path;
 import java.util.List;
 import javax.sql.DataSource;
 import org.springframework.context.annotation.Bean;
@@ -36,8 +46,27 @@ public class ChatConfiguration {
     }
 
     @Bean
-    public ToolRegistry toolRegistry() {
-        return new ToolRegistry(List.of(new CurrentTimeTool()));
+    public WorkspacePathGuard workspacePathGuard(
+            WorkspaceStore workspaceStore, Path a1exConfigDir, DataDirectory dataDirectory) {
+        return new WorkspacePathGuard(workspaceStore::list, a1exConfigDir, dataDirectory);
+    }
+
+    @Bean
+    public WorkspaceFileService workspaceFileService(
+            WorkspacePathGuard workspacePathGuard, DataDirectory dataDirectory) {
+        return new WorkspaceFileService(workspacePathGuard, dataDirectory);
+    }
+
+    @Bean
+    public ToolRegistry toolRegistry(WorkspaceFileService workspaceFileService) {
+        return new ToolRegistry(
+                List.of(
+                        new CurrentTimeTool(),
+                        new ListFilesTool(workspaceFileService),
+                        new ReadFileTool(workspaceFileService),
+                        new SearchFilesTool(workspaceFileService),
+                        new WriteFileTool(workspaceFileService),
+                        new DeleteFileTool(workspaceFileService)));
     }
 
     /** 读操作直接放行，写与删除要用户确认。 */
