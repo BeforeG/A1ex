@@ -16,23 +16,29 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.sqlite.SQLiteDataSource;
 
-/** 导入流程：坏文件不影响其它文件、重复内容跳过、进度可取。 */
+/** 导入流程：坏文件不影响其它文件、重复内容跳过、进度可取、向量落库并进索引。 */
 @DisplayName("知识库导入")
 class KnowledgeImportServiceTest {
 
     @TempDir Path tempDir;
 
     private DocumentRepository documents;
+    private EmbeddingIndex vectors;
+    private KnowledgeIndex index;
     private KnowledgeImportService imports;
 
     @BeforeEach
-    void setUp() throws IOException {
+    void setUp() {
         Path databaseFile = tempDir.resolve("agent.db");
         SQLiteDataSource dataSource = new SQLiteDataSource();
         dataSource.setUrl(SqliteUrls.jdbcUrl(databaseFile));
         new DatabaseMigrator(dataSource).migrate();
         documents = new DocumentRepository(dataSource);
-        imports = new KnowledgeImportService(documents, new DocumentTextParser());
+        vectors = new EmbeddingIndex();
+        index = new KnowledgeIndex(documents, vectors);
+        imports =
+                new KnowledgeImportService(
+                        documents, new DocumentTextParser(), new FakeEmbedder(), index);
     }
 
     @Test
@@ -71,6 +77,57 @@ class KnowledgeImportServiceTest {
     }
 
     @Test
+    @DisplayName("导入成功后切块带向量落库，并已进内存索引")
+    void importedChunksAreEmbeddedAndIndexed() throws IOException {
+        Path file = write("向量.txt", "一段内容");
+
+        var finished = await(imports.start(List.of(file)).id());
+
+        assertThat(finished.results().get(0).outcome())
+                .isEqualTo(KnowledgeImportService.Outcome.IMPORTED);
+        assertThat(documents.countChunks()).isEqualTo(1);
+        assertThat(documents.countChunksWithoutEmbedding()).isZero();
+        assertThat(documents.loadEmbeddedChunks()).hasSize(1);
+        assertThat(index.status().indexedChunks()).isEqualTo(1);
+        assertThat(index.status().dimension()).isEqualTo(FakeEmbedder.DIMENSION);
+        assertThat(index.search(FakeEmbedder.vector("一段内容"), 1))
+                .extracting(EmbeddingIndex.Hit::content)
+                .containsExactly("一段内容");
+    }
+
+    @Test
+    @DisplayName("嵌入失败时文件记失败，数据库和索引里都不留东西")
+    void embeddingFailureLeavesNothingBehind() throws IOException {
+        KnowledgeImportService broken =
+                new KnowledgeImportService(
+                        documents, new DocumentTextParser(), new BrokenEmbedder(), index);
+        Path file = write("坏模型.txt", "一些内容");
+
+        var job = broken.start(List.of(file));
+        var finished = await(broken, job.id());
+
+        assertThat(finished.results().get(0).outcome())
+                .isEqualTo(KnowledgeImportService.Outcome.FAILED);
+        assertThat(finished.results().get(0).message()).contains("向量服务不可用");
+        assertThat(documents.list()).isEmpty();
+        assertThat(index.status().indexedChunks()).isZero();
+    }
+
+    @Test
+    @DisplayName("删除文档后索引里检索不到，切块也没了")
+    void deletedDocumentIsNotSearchable() throws IOException {
+        Path file = write("要删.txt", "会被删掉的内容");
+        await(imports.start(List.of(file)).id());
+        var document = documents.list().get(0);
+
+        documents.delete(document.id());
+        index.documentDeleted(document.id());
+
+        assertThat(index.search(FakeEmbedder.vector("会被删掉的内容"), 5)).isEmpty();
+        assertThat(documents.countChunks()).isZero();
+    }
+
+    @Test
     @DisplayName("同一个文件重复启动导入，第二次全部跳过")
     void importsSameFileTwice() throws IOException {
         Path file = write("笔记.txt", "一些内容");
@@ -82,6 +139,7 @@ class KnowledgeImportServiceTest {
                 .extracting(KnowledgeImportService.FileResult::outcome)
                 .containsExactly(KnowledgeImportService.Outcome.DUPLICATE);
         assertThat(documents.list()).hasSize(1);
+        assertThat(index.status().indexedChunks()).isEqualTo(1);
     }
 
     @Test
@@ -97,9 +155,14 @@ class KnowledgeImportServiceTest {
     }
 
     private KnowledgeImportService.ImportJob await(String jobId) {
+        return await(imports, jobId);
+    }
+
+    private static KnowledgeImportService.ImportJob await(
+            KnowledgeImportService service, String jobId) {
         long deadline = System.currentTimeMillis() + Duration.ofSeconds(20).toMillis();
         while (System.currentTimeMillis() < deadline) {
-            var job = imports.job(jobId).orElseThrow();
+            var job = service.job(jobId).orElseThrow();
             if (job.finished()) {
                 return job;
             }
@@ -111,5 +174,38 @@ class KnowledgeImportServiceTest {
             }
         }
         throw new AssertionError("导入任务没有在 20 秒内结束：" + jobId);
+    }
+
+    /** 确定性的假嵌入：只要正文相同向量就相同，不同正文向量不同，长度是 3。 */
+    private static final class FakeEmbedder implements TextEmbedder {
+        static final int DIMENSION = 3;
+
+        static float[] vector(String text) {
+            int hash = text.hashCode();
+            return new float[] {1f, (hash % 7 + 7) / 7f, (hash % 11 + 11) / 11f};
+        }
+
+        @Override
+        public float[] embed(String text) {
+            return vector(text);
+        }
+
+        @Override
+        public List<float[]> embedAll(List<String> texts) {
+            return texts.stream().map(FakeEmbedder::vector).toList();
+        }
+    }
+
+    /** 模拟模型加载失败。 */
+    private static final class BrokenEmbedder implements TextEmbedder {
+        @Override
+        public float[] embed(String text) {
+            throw new KnowledgeException("向量服务不可用");
+        }
+
+        @Override
+        public List<float[]> embedAll(List<String> texts) {
+            throw new KnowledgeException("向量服务不可用");
+        }
     }
 }

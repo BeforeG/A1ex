@@ -43,6 +43,11 @@
       <groupId>org.apache.tika</groupId>
       <artifactId>tika-parsers-standard-package</artifactId>
     </dependency>
+    <!-- 知识库本地嵌入（M4-2）：模型打在 jar 里，断网也能建索引；版本由父 pom 的 BOM 管理 -->
+    <dependency>
+      <groupId>dev.langchain4j</groupId>
+      <artifactId>langchain4j-embeddings-bge-small-zh-v15-q</artifactId>
+    </dependency>
 
     <dependency>
       <groupId>org.junit.jupiter</groupId>

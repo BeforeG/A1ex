@@ -3,6 +3,7 @@ package io.github.beforeg.a1ex.app.api;
 import io.github.beforeg.a1ex.infra.config.DataDirectory;
 import io.github.beforeg.a1ex.infra.knowledge.DocumentRepository;
 import io.github.beforeg.a1ex.infra.knowledge.KnowledgeImportService;
+import io.github.beforeg.a1ex.infra.knowledge.KnowledgeIndex;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -27,14 +28,17 @@ public class KnowledgeController {
 
     private final KnowledgeImportService imports;
     private final DocumentRepository documents;
+    private final KnowledgeIndex index;
     private final DataDirectory dataDirectory;
 
     public KnowledgeController(
             KnowledgeImportService imports,
             DocumentRepository documents,
+            KnowledgeIndex index,
             DataDirectory dataDirectory) {
         this.imports = imports;
         this.documents = documents;
+        this.index = index;
         this.dataDirectory = dataDirectory;
     }
 
@@ -88,14 +92,21 @@ public class KnowledgeController {
         return documents.list();
     }
 
-    /** 删除文档（切块一起删）。 */
+    /** 知识库状态：文档数、切块数、已入索引的切块数、缺向量的切块数。 */
+    @GetMapping("/status")
+    public KnowledgeIndex.Status status() {
+        return index.status();
+    }
+
+    /** 删除文档（切块一起删），同时从内存索引移除，删完检索不到。 */
     @DeleteMapping("/documents/{id}")
     public Map<String, Object> delete(@PathVariable String id) {
         if (documents.find(id).isEmpty()) {
             throw new IllegalArgumentException("文档不存在：" + id);
         }
         documents.delete(id);
-        return Map.of("deleted", true);
+        int removed = index.documentDeleted(id);
+        return Map.of("deleted", true, "removedChunks", removed);
     }
 
     /** 只取原始文件名的最后一段，防止路径穿越；没有名字时用「未命名」。 */

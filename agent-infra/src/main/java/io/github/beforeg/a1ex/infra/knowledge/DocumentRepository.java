@@ -6,7 +6,7 @@ import java.util.Optional;
 import java.util.UUID;
 import javax.sql.DataSource;
 
-/** 文档与切块表的读写（向量在 M4-2 再补）。 */
+/** 文档与切块表的读写。切块的向量以 BLOB 存在同一张表里，启动时由 {@link KnowledgeIndex} 载入内存。 */
 public final class DocumentRepository {
 
     /**
@@ -30,6 +30,16 @@ public final class DocumentRepository {
             String sha256,
             int chunkCount,
             String createdAt) {}
+
+    /**
+     * 从数据库读出来的一条带向量的切块。
+     *
+     * @param documentId 所属文档 id
+     * @param title 文档标题
+     * @param content 切块正文
+     * @param embedding 向量
+     */
+    public record StoredChunk(String documentId, String title, String content, float[] embedding) {}
 
     private final DataSource dataSource;
 
@@ -87,14 +97,64 @@ public final class DocumentRepository {
         }
     }
 
-    /** 保存文档与切块（同一个事务，出错全部回滚）。 */
+    /**
+     * 读出所有带向量的切块（启动时载入内存索引用）。按文档、序号排序，同一篇文档的切块连在一起。
+     *
+     * @return 带向量的切块；旧数据没有向量时跳过
+     */
+    public List<StoredChunk> loadEmbeddedChunks() {
+        try (var connection = dataSource.getConnection();
+                var statement =
+                        connection.prepareStatement(
+                                "SELECT c.document_id, d.title, c.content, c.embedding"
+                                        + " FROM chunk c JOIN document d ON d.id = c.document_id"
+                                        + " WHERE c.embedding IS NOT NULL"
+                                        + " ORDER BY c.document_id, c.ordinal");
+                var result = statement.executeQuery()) {
+            var chunks = new java.util.ArrayList<StoredChunk>();
+            while (result.next()) {
+                chunks.add(
+                        new StoredChunk(
+                                result.getString("document_id"),
+                                result.getString("title"),
+                                result.getString("content"),
+                                EmbeddingCodec.decode(result.getBytes("embedding"))));
+            }
+            return List.copyOf(chunks);
+        } catch (Exception e) {
+            throw new KnowledgeException("读取切块向量失败：" + e.getMessage(), e);
+        }
+    }
+
+    /** 切块总数（含没有向量的旧数据）。 */
+    public int countChunks() {
+        return count("SELECT COUNT(*) FROM chunk");
+    }
+
+    /** 还没有向量的切块数（M4-1 时期导入的旧数据）。 */
+    public int countChunksWithoutEmbedding() {
+        return count("SELECT COUNT(*) FROM chunk WHERE embedding IS NULL");
+    }
+
+    private int count(String sql) {
+        try (var connection = dataSource.getConnection();
+                var statement = connection.prepareStatement(sql);
+                var result = statement.executeQuery()) {
+            result.next();
+            return result.getInt(1);
+        } catch (Exception e) {
+            throw new KnowledgeException("统计切块失败：" + e.getMessage(), e);
+        }
+    }
+
+    /** 保存文档与切块（同一个事务，出错全部回滚）。切块必须带向量。 */
     public DocumentInfo save(
             String title,
             String sourcePath,
             DocumentFormat format,
             long sizeBytes,
             String sha256,
-            List<String> chunks) {
+            List<EmbeddedChunk> chunks) {
         if (chunks.isEmpty()) {
             throw new KnowledgeException("没有切出任何内容");
         }
@@ -121,14 +181,16 @@ public final class DocumentRepository {
                 }
                 try (var insertChunk =
                         connection.prepareStatement(
-                                "INSERT INTO chunk (id, document_id, ordinal, content, created_at)"
-                                        + " VALUES (?, ?, ?, ?, ?)")) {
+                                "INSERT INTO chunk (id, document_id, ordinal, content, embedding, created_at)"
+                                        + " VALUES (?, ?, ?, ?, ?, ?)")) {
                     for (int ordinal = 0; ordinal < chunks.size(); ordinal++) {
+                        EmbeddedChunk chunk = chunks.get(ordinal);
                         insertChunk.setString(1, UUID.randomUUID().toString());
                         insertChunk.setString(2, id);
                         insertChunk.setInt(3, ordinal);
-                        insertChunk.setString(4, chunks.get(ordinal));
-                        insertChunk.setString(5, createdAt);
+                        insertChunk.setString(4, chunk.content());
+                        insertChunk.setBytes(5, EmbeddingCodec.encode(chunk.embedding()));
+                        insertChunk.setString(6, createdAt);
                         insertChunk.addBatch();
                     }
                     insertChunk.executeBatch();
