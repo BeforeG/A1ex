@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
 import {
+  approveTool,
   createConversation,
   deleteConversation,
   listConversations,
@@ -19,6 +20,7 @@ vi.mock('@/api/chat', () => ({
   stopGeneration: vi.fn(),
   streamChat: vi.fn(),
   renameConversation: vi.fn(),
+  approveTool: vi.fn(),
 }))
 
 const conversation = {
@@ -37,6 +39,7 @@ describe('chat store', () => {
     vi.mocked(deleteConversation).mockReset()
     vi.mocked(stopGeneration).mockReset()
     vi.mocked(streamChat).mockReset()
+    vi.mocked(approveTool).mockReset()
   })
 
   it('加载会话并在选中时加载消息', async () => {
@@ -114,5 +117,102 @@ describe('chat store', () => {
 
     expect(store.conversations).toHaveLength(0)
     expect(store.currentId).toBeNull()
+  })
+
+  const approval = {
+    requestId: 'req-1',
+    tool: 'write_file',
+    arguments: '{"path":"a.txt"}',
+    risk: 'WRITE' as const,
+    preview: { summary: '覆盖文件 a.txt', target: 'C:\\work\\a.txt', detail: '-旧\n+新' },
+  }
+
+  it('记录工具调用过程，允许后状态变为已完成', async () => {
+    vi.mocked(listConversations).mockResolvedValue([conversation])
+    vi.mocked(listMessages).mockResolvedValue([])
+    vi.mocked(approveTool).mockResolvedValue({ applied: true })
+
+    const store = useChatStore()
+    vi.mocked(streamChat).mockImplementation(async (_id, _content, handlers) => {
+      handlers.onToolRequest?.({
+        id: 'call-1',
+        name: 'write_file',
+        arguments: '{"path":"a.txt"}',
+      })
+      handlers.onApprovalRequired?.(approval)
+      await store.approve(true)
+      handlers.onToolResult?.({
+        id: 'call-1',
+        name: 'write_file',
+        content: '已写入 a.txt',
+        error: false,
+      })
+      handlers.onDone?.({ messageId: 'm2', status: 'complete', cancelled: false })
+    })
+
+    await store.loadConversations()
+    await store.select('c1')
+    await store.send('写文件')
+
+    expect(approveTool).toHaveBeenCalledWith('req-1', true)
+    expect(store.pendingApproval).toBeNull()
+    expect(store.toolSteps).toHaveLength(1)
+    expect(store.toolSteps[0]!.status).toBe('done')
+    expect(store.toolSteps[0]!.result).toBe('已写入 a.txt')
+  })
+
+  it('拒绝确认后不执行，步骤显示失败结果', async () => {
+    vi.mocked(listConversations).mockResolvedValue([conversation])
+    vi.mocked(listMessages).mockResolvedValue([])
+    vi.mocked(approveTool).mockResolvedValue({ applied: true })
+
+    const store = useChatStore()
+    vi.mocked(streamChat).mockImplementation(async (_id, _content, handlers) => {
+      handlers.onToolRequest?.({ id: 'call-1', name: 'write_file', arguments: '{}' })
+      handlers.onApprovalRequired?.(approval)
+      await store.approve(false)
+      handlers.onToolResult?.({
+        id: 'call-1',
+        name: 'write_file',
+        content: '用户拒绝了这次工具调用',
+        error: true,
+      })
+      handlers.onDone?.({ messageId: 'm2', status: 'complete', cancelled: false })
+    })
+
+    await store.loadConversations()
+    await store.select('c1')
+    await store.send('写文件')
+
+    expect(approveTool).toHaveBeenCalledWith('req-1', false)
+    expect(store.toolSteps[0]!.status).toBe('error')
+    expect(store.toolSteps[0]!.result).toContain('拒绝')
+  })
+
+  it('等待确认时把预览暴露给界面', async () => {
+    vi.mocked(listConversations).mockResolvedValue([conversation])
+    vi.mocked(listMessages).mockResolvedValue([])
+    vi.mocked(approveTool).mockResolvedValue({ applied: true })
+
+    const store = useChatStore()
+    let seen: unknown = null
+    vi.mocked(streamChat).mockImplementation(async (_id, _content, handlers) => {
+      handlers.onToolRequest?.({ id: 'call-1', name: 'write_file', arguments: '{}' })
+      handlers.onApprovalRequired?.(approval)
+      seen = store.pendingApproval
+      expect(store.toolSteps[0]!.status).toBe('waiting')
+      await store.approve(true)
+      handlers.onDone?.({ messageId: 'm2', status: 'complete', cancelled: false })
+    })
+
+    await store.loadConversations()
+    await store.select('c1')
+    await store.send('写文件')
+
+    expect(seen).toMatchObject({
+      requestId: 'req-1',
+      preview: { target: 'C:\\work\\a.txt' },
+    })
+    expect(store.pendingApproval).toBeNull()
   })
 })

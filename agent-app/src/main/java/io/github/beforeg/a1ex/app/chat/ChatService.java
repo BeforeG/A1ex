@@ -21,13 +21,16 @@ import io.github.beforeg.a1ex.core.model.ModelSettings;
 import io.github.beforeg.a1ex.core.tool.A1exTool;
 import io.github.beforeg.a1ex.core.tool.PermissionPolicy;
 import io.github.beforeg.a1ex.core.tool.ToolGate;
+import io.github.beforeg.a1ex.core.tool.ToolPreview;
 import io.github.beforeg.a1ex.core.tool.ToolRegistry;
 import io.github.beforeg.a1ex.infra.conversation.MessageRepository;
 import io.github.beforeg.a1ex.infra.tool.ToolAuditRepository;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
@@ -318,6 +321,16 @@ public class ChatService {
         return TurnResult.failure(new IllegalStateException("模型调用失败"));
     }
 
+    /** 预览失败不影响确认流程，退化成只显示参数。 */
+    private static Optional<ToolPreview> previewOf(A1exTool tool, Map<String, Object> arguments) {
+        try {
+            return tool.preview(arguments);
+        } catch (RuntimeException e) {
+            log.debug("工具 {} 预览失败：{}", tool.name(), e.getMessage());
+            return Optional.empty();
+        }
+    }
+
     /** 执行一个工具调用，返回要放回上下文的结果消息。 */
     private ToolExecutionResultMessage executeTool(ChatRun run, ToolExecutionRequest request) {
         send(
@@ -370,14 +383,13 @@ public class ChatService {
             var approval =
                     approvals.request(run.conversationId, request.name(), request.arguments());
             audit.record(run.conversationId, request.name(), request.arguments(), "pending", null);
-            send(
-                    run,
-                    "approval_required",
-                    Map.of(
-                            "requestId", approval.requestId(),
-                            "tool", request.name(),
-                            "arguments", request.arguments(),
-                            "risk", tool.risk().name()));
+            Map<String, Object> event = new LinkedHashMap<>();
+            event.put("requestId", approval.requestId());
+            event.put("tool", request.name());
+            event.put("arguments", request.arguments());
+            event.put("risk", tool.risk().name());
+            previewOf(tool, arguments).ifPresent(preview -> event.put("preview", preview));
+            send(run, "approval_required", event);
             boolean approved = approvals.await(approval);
             if (!approved) {
                 audit.record(

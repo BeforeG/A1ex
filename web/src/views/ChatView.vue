@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 
+import type { ApprovalPayload } from '@/api/chat'
 import { useChatStore } from '@/stores/chat'
 import { renderMarkdown } from '@/utils/markdown'
 
@@ -8,6 +9,13 @@ const chat = useChatStore()
 const draft = ref('')
 
 const canSend = computed(() => draft.value.trim().length > 0 && !chat.streaming)
+
+const approval = computed(() => chat.pendingApproval)
+const approvalVisible = computed(() => chat.pendingApproval !== null)
+const diffLines = computed(() => {
+  const detail = chat.pendingApproval?.preview?.detail ?? ''
+  return detail ? detail.split('\n') : []
+})
 
 onMounted(async () => {
   await chat.loadConversations()
@@ -36,6 +44,56 @@ async function onNew(): Promise<void> {
 
 async function onDelete(id: string): Promise<void> {
   await chat.remove(id)
+}
+
+async function onDecide(approved: boolean): Promise<void> {
+  await chat.approve(approved)
+}
+
+function riskLabel(risk: ApprovalPayload['risk']): string {
+  if (risk === 'DELETE') {
+    return '删除文件'
+  }
+  return risk === 'WRITE' ? '写入文件（会改动内容）' : '只读'
+}
+
+function stepLabel(status: string): string {
+  switch (status) {
+    case 'waiting':
+      return '等待确认'
+    case 'done':
+      return '已完成'
+    case 'error':
+      return '失败'
+    case 'rejected':
+      return '已拒绝'
+    default:
+      return '执行中'
+  }
+}
+
+function stepTagType(status: string): 'success' | 'warning' | 'danger' | 'info' {
+  switch (status) {
+    case 'done':
+      return 'success'
+    case 'waiting':
+      return 'warning'
+    case 'error':
+    case 'rejected':
+      return 'danger'
+    default:
+      return 'info'
+  }
+}
+
+function diffClass(line: string): string {
+  if (line.startsWith('+')) {
+    return 'diff-add'
+  }
+  if (line.startsWith('-')) {
+    return 'diff-remove'
+  }
+  return 'diff-context'
 }
 
 /** 只展示用户与助手消息，工具结果不直接显示。 */
@@ -83,6 +141,18 @@ const visibleMessages = computed(() =>
 
         <div v-if="chat.streaming" class="message assistant">
           <div class="role">A1ex</div>
+          <div v-if="chat.toolSteps.length > 0" class="tool-steps">
+            <div v-for="step in chat.toolSteps" :key="step.id" class="tool-step">
+              <div class="tool-head">
+                <el-tag size="small" :type="stepTagType(step.status)">
+                  {{ stepLabel(step.status) }}
+                </el-tag>
+                <span class="tool-name">{{ step.name }}</span>
+                <span class="tool-args">{{ step.arguments }}</span>
+              </div>
+              <pre v-if="step.result" class="tool-result">{{ step.result }}</pre>
+            </div>
+          </div>
           <el-collapse v-if="chat.streamingThinking" class="thinking">
             <el-collapse-item title="思考过程" name="streaming">
               <pre class="thinking-text">{{ chat.streamingThinking }}</pre>
@@ -108,6 +178,42 @@ const visibleMessages = computed(() =>
         </div>
       </div>
     </section>
+
+    <el-dialog
+      :model-value="approvalVisible"
+      title="需要你确认"
+      width="640px"
+      :close-on-click-modal="false"
+      :close-on-press-escape="false"
+      :show-close="false"
+    >
+      <template v-if="approval">
+        <p class="approval-summary">
+          {{ approval.preview?.summary ?? `模型想调用工具：${approval.tool}` }}
+        </p>
+        <el-descriptions :column="1" border>
+          <el-descriptions-item label="工具">{{ approval.tool }}</el-descriptions-item>
+          <el-descriptions-item v-if="approval.preview?.target" label="目标文件">
+            {{ approval.preview.target }}
+          </el-descriptions-item>
+          <el-descriptions-item label="操作类型">
+            {{ riskLabel(approval.risk) }}
+          </el-descriptions-item>
+        </el-descriptions>
+        <div v-if="diffLines.length > 0" class="diff">
+          <div v-for="(line, index) in diffLines" :key="index" :class="diffClass(line)">
+            {{ line || ' ' }}
+          </div>
+        </div>
+        <p v-else-if="approval.preview?.detail" class="diff-fallback">
+          {{ approval.preview.detail }}
+        </p>
+      </template>
+      <template #footer>
+        <el-button @click="onDecide(false)">拒绝</el-button>
+        <el-button type="primary" @click="onDecide(true)">允许</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -221,5 +327,91 @@ const visibleMessages = computed(() =>
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.tool-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.tool-step {
+  border: 1px solid #e4e7ed;
+  border-radius: 4px;
+  padding: 6px 8px;
+  background: #fafafa;
+}
+
+.tool-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tool-name {
+  font-family: monospace;
+  font-size: 12px;
+  color: #303133;
+}
+
+.tool-args {
+  font-size: 12px;
+  color: #909399;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tool-result {
+  margin: 6px 0 0;
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: 12px;
+  color: #606266;
+  background: #ffffff;
+  border-radius: 4px;
+  padding: 6px;
+}
+
+.approval-summary {
+  margin: 0 0 12px;
+  font-size: 14px;
+  color: #303133;
+}
+
+.diff {
+  margin-top: 12px;
+  max-height: 320px;
+  overflow: auto;
+  font-family: monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  background: #f6f8fa;
+  border: 1px solid #e4e7ed;
+  border-radius: 4px;
+  padding: 8px;
+  white-space: pre-wrap;
+}
+
+.diff-add {
+  background: #e6ffec;
+  color: #1a7f37;
+}
+
+.diff-remove {
+  background: #ffebe9;
+  color: #cf222e;
+}
+
+.diff-context {
+  color: #606266;
+}
+
+.diff-fallback {
+  margin-top: 12px;
+  color: #909399;
+  font-size: 13px;
 }
 </style>

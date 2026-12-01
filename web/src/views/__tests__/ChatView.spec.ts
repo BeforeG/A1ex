@@ -1,0 +1,99 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import ElementPlus from 'element-plus'
+
+import { approveTool, listConversations, listMessages } from '@/api/chat'
+import { useChatStore } from '@/stores/chat'
+import ChatView from '@/views/ChatView.vue'
+
+vi.mock('@/api/chat', () => ({
+  listConversations: vi.fn(),
+  createConversation: vi.fn(),
+  listMessages: vi.fn(),
+  deleteConversation: vi.fn(),
+  stopGeneration: vi.fn(),
+  streamChat: vi.fn(),
+  renameConversation: vi.fn(),
+  approveTool: vi.fn(),
+}))
+
+const approveMock = vi.mocked(approveTool)
+
+function mountView() {
+  return mount(ChatView, {
+    global: { plugins: [ElementPlus], stubs: { teleport: true } },
+  })
+}
+
+describe('ChatView 工具确认弹窗', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.mocked(listConversations).mockReset()
+    vi.mocked(listMessages).mockReset()
+    vi.mocked(listConversations).mockResolvedValue([])
+    vi.mocked(listMessages).mockResolvedValue([])
+    approveMock.mockReset()
+    approveMock.mockResolvedValue({ applied: true })
+  })
+
+  it('显示改哪个文件、改了什么，点允许后通知后端', async () => {
+    const store = useChatStore()
+    store.pendingApproval = {
+      requestId: 'req-1',
+      tool: 'write_file',
+      arguments: '{"path":"a.txt"}',
+      risk: 'WRITE',
+      preview: {
+        summary: '覆盖文件 a.txt',
+        target: 'C:\\work\\a.txt',
+        detail: '-旧内容\n+新内容',
+      },
+    }
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('需要你确认')
+    expect(wrapper.text()).toContain('覆盖文件 a.txt')
+    expect(wrapper.text()).toContain('C:\\work\\a.txt')
+    expect(wrapper.text()).toContain('-旧内容')
+    expect(wrapper.text()).toContain('+新内容')
+
+    const allow = wrapper.findAll('button').find((button) => button.text() === '允许')
+    expect(allow).toBeTruthy()
+    await allow!.trigger('click')
+    await flushPromises()
+
+    expect(approveMock).toHaveBeenCalledWith('req-1', true)
+    wrapper.unmount()
+  })
+
+  it('点拒绝时通知后端拒绝', async () => {
+    const store = useChatStore()
+    store.pendingApproval = {
+      requestId: 'req-2',
+      tool: 'delete_file',
+      arguments: '{"path":"a.txt"}',
+      risk: 'DELETE',
+      preview: {
+        summary: '删除文件 a.txt',
+        target: 'C:\\work\\a.txt',
+        detail: null,
+      },
+    }
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('删除文件 a.txt')
+
+    const reject = wrapper.findAll('button').find((button) => button.text() === '拒绝')
+    expect(reject).toBeTruthy()
+    await reject!.trigger('click')
+    await flushPromises()
+
+    expect(approveMock).toHaveBeenCalledWith('req-2', false)
+    wrapper.unmount()
+  })
+})

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.beforeg.a1ex.core.tool.ToolException;
+import io.github.beforeg.a1ex.core.tool.ToolPreview;
 import io.github.beforeg.a1ex.infra.config.DataDirectory;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -290,5 +291,67 @@ class WorkspaceFileServiceTest {
         assertThatThrownBy(() -> service.delete("missing.txt")).hasMessageContaining("不存在");
         assertThatThrownBy(() -> service.delete("sub")).hasMessageContaining("只能删除普通文件");
         assertThatThrownBy(() -> service.delete("../outside.txt")).hasMessageContaining("越界");
+    }
+
+    @Test
+    @DisplayName("写入预览：新建文件时全部是新增行")
+    void previewsNewFile() {
+        ToolPreview preview = service.previewWrite("a.txt", "hello\nworld", false);
+
+        assertThat(preview.summary()).contains("新建文件").contains("a.txt");
+        assertThat(preview.target()).endsWith("a.txt");
+        assertThat(preview.detail()).contains("+hello").contains("+world");
+    }
+
+    @Test
+    @DisplayName("写入预览：覆盖时给出逐行差异")
+    void previewsOverwrite() throws IOException {
+        Files.writeString(workspace.resolve("a.txt"), "a\nb\nc\n");
+
+        ToolPreview preview = service.previewWrite("a.txt", "a\nB\nc\n", false);
+
+        assertThat(preview.summary()).contains("覆盖文件").contains("a.txt");
+        assertThat(preview.detail()).contains(" a").contains("-b").contains("+B").contains(" c");
+    }
+
+    @Test
+    @DisplayName("写入预览：追加只有新增行")
+    void previewsAppend() throws IOException {
+        Files.writeString(workspace.resolve("a.txt"), "old\n");
+
+        ToolPreview preview = service.previewWrite("a.txt", "more\n", true);
+
+        assertThat(preview.summary()).contains("追加到文件");
+        assertThat(preview.detail()).isEqualTo("+more");
+    }
+
+    @Test
+    @DisplayName("写入预览：内容过大直接拒绝")
+    void previewRejectsOversize() {
+        String content = "x".repeat((int) WorkspaceFileService.MAX_WRITE_BYTES + 1);
+
+        assertThatThrownBy(() -> service.previewWrite("big.txt", content, false))
+                .isInstanceOf(ToolException.class)
+                .hasMessageContaining("内容太大");
+    }
+
+    @Test
+    @DisplayName("删除预览：说明目标与回收目录")
+    void previewsDelete() throws IOException {
+        Files.writeString(workspace.resolve("a.txt"), "hello");
+
+        ToolPreview preview = service.previewDelete("a.txt");
+
+        assertThat(preview.summary()).contains("删除文件").contains("回收目录");
+        assertThat(preview.target()).endsWith("a.txt");
+        assertThat(preview.detail()).isNull();
+    }
+
+    @Test
+    @DisplayName("删除预览：文件不存在时报错")
+    void previewDeleteRejectsMissing() {
+        assertThatThrownBy(() -> service.previewDelete("missing.txt"))
+                .isInstanceOf(ToolException.class)
+                .hasMessageContaining("不存在");
     }
 }

@@ -3,10 +3,12 @@ package io.github.beforeg.a1ex.infra.tool;
 import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.model.chat.request.json.JsonObjectSchema;
 import io.github.beforeg.a1ex.core.tool.A1exTool;
+import io.github.beforeg.a1ex.core.tool.ToolPreview;
 import io.github.beforeg.a1ex.core.tool.ToolRisk;
 import io.github.beforeg.a1ex.infra.workspace.WorkspaceFileService;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 /** 删除工作区文件：移到回收目录，需要用户确认。 */
 public final class DeleteFileTool implements A1exTool {
@@ -51,5 +53,10 @@ public final class DeleteFileTool implements A1exTool {
     @Override
     public String execute(Map<String, Object> arguments) {
         return files.delete(ToolArguments.requireString(arguments, "path"));
+    }
+
+    @Override
+    public Optional<ToolPreview> preview(Map<String, Object> arguments) {
+        return Optional.of(files.previewDelete(ToolArguments.requireString(arguments, "path")));
     }
 }

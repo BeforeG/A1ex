@@ -140,4 +140,21 @@ class FileToolsTest {
                 .isInstanceOf(ToolException.class)
                 .hasMessageContaining("缺少参数");
     }
+
+    @Test
+    @DisplayName("写与删工具提供确认预览")
+    void providesPreviews() throws IOException {
+        var writePreview =
+                new WriteFileTool(files)
+                        .preview(Map.of("path", "a.txt", "content", "hi"))
+                        .orElseThrow();
+        assertThat(writePreview.summary()).contains("新建文件");
+        assertThat(writePreview.target()).endsWith("a.txt");
+        assertThat(writePreview.detail()).contains("+hi");
+
+        Files.writeString(workspace.resolve("a.txt"), "hi");
+        var deletePreview =
+                new DeleteFileTool(files).preview(Map.of("path", "a.txt")).orElseThrow();
+        assertThat(deletePreview.summary()).contains("删除文件").contains("回收目录");
+    }
 }

@@ -151,7 +151,7 @@
 | M3-2 | 权限策略、确认与恢复、审计记录 | 已完成（PR #20） |
 | M3-3 | 文件工具与路径防护 | 已完成（PR #21） |
 | M3-4 | 时间与网页抓取工具 | 已完成（PR #22；时间工具随 M3-1 落地） |
-| M3-5 | 工具过程与确认弹窗 | 未开始 |
+| M3-5 | 工具过程与确认弹窗 | 已完成（PR #23） |
 
 ## M3-2 说明
 
@@ -175,3 +175,10 @@
 - `current_time` 时间工具已在 M3-1 落地，本任务只补网页抓取 `fetch_web_page`。
 - 测试：地址策略 7、HTML 转文本 6、抓取逻辑 12、工具接口 3。
 - 已知限制：域名解析与真正连接之间有时间差，理论上存在 DNS 重绑定绕过（个人本地工具接受，以后可以改成直连解析出的 IP）；HTML 用正则而不是解析库，复杂页面可能留少量空白。
+
+## M3-5 说明
+
+- 后端预览：`A1exTool` 新增可选方法 `preview(arguments)`（默认没有）；`ToolPreview` 带「一句话说明、目标路径、详细差异」。`write_file` 的预览包含目标文件、大小变化与逐行差异（`LineDiff`，LCS；最多显示 200 行，两文件乘积超过 100 万格时退化为只给行数），`delete_file` 的预览包含目标与「移到回收目录可恢复」。`ChatService` 在 `approval_required` 事件里附带 `preview`；预览出错只记日志、退化为只显示原始参数，不影响确认流程。
+- 前端：`api/chat.ts` 增加 `tool_request` / `approval_required` / `tool_result` 三类事件和 `approveTool()`；`stores/chat.ts` 记录工具步骤（执行中/等待确认/已完成/失败/已拒绝）与 `pendingApproval`；`ChatView.vue` 在流式回答里显示工具调用卡片，需要确认时弹窗展示「目标文件 + 操作类型 + 红绿逐行差异」，允许/拒绝调 `POST /api/tool-approvals/{requestId}`。
+- 测试：后端 `LineDiff` 4、服务预览 6、工具预览 1、确认流程断言 `preview` 1；前端 store 3、`ChatView` 弹窗 2。
+- 已知限制：工具往返的中间消息与工具步骤仍未落库，历史对话里看不到工具过程；计划与 M6-2「重启后不重复执行已完成的写操作」一起补（需要给 `ChatMessage` 加 `toolCallId` 并在组装上下文时重建 `AiMessage` 的 tool_calls 与工具结果消息）。

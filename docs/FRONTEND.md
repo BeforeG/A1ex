@@ -72,6 +72,25 @@ Vue 用「响应式」代替手动刷新界面：**只要改了 `ref`/`computed`
 
 `useAppStore()` 返回的对象可以在任意组件里调用，拿到的是同一份状态（等价于 Spring 单例 Bean）。
 
+## 工具调用与确认弹窗（M3-5）
+
+聊天时模型可能调用工具（列目录、读文件、写文件、抓网页……）。这一块的数据流分两种工具：
+
+- **只读工具**（读文件、搜索、抓网页）：后端直接执行，前端只显示过程。
+- **写/删除工具**：后端先给出「预览」，等用户点「允许」才执行。
+
+一次工具调用的完整链路：
+
+1. 后端通过 SSE 发 `tool_request`（工具名 + 参数 JSON）。`api/chat.ts` 把它交给 `onToolRequest`。
+2. 如果是写/删除，后端再发 `approval_required`（`requestId`、工具名、参数、风险等级、`preview`）。`preview` 里有 `summary`（一句话）、`target`（改哪个文件）、`detail`（逐行差异，`+` 新增、`-` 删除）。
+3. `stores/chat.ts` 把这一步标成「等待确认」，并把 `pendingApproval` 交给界面；`ChatView.vue` 弹出对话框展示目标文件与差异。
+4. 用户点「允许/拒绝」，`ChatView.vue` 调 `chat.approve()` → `api/chat.ts` 的 `approveTool()` → `POST /api/tool-approvals/{requestId}`（带 `{"approved":true|false}`）。
+5. 后端执行（或拒绝）后发 `tool_result`，`stores/chat.ts` 把步骤改成「已完成/失败」并显示结果文本；模型继续回答，最后发 `done`。
+
+用 Java 类比：`stores/chat.ts` 相当于一个 `@Service`，`api/chat.ts` 相当于它依赖的 Feign/RestTemplate 客户端，`ChatView.vue` 只负责把状态渲染成页面；SSE 事件就像后端一条条推过来的领域事件，store 是唯一的事件处理者（页面自己不解析流）。
+
+工具过程目前只在「本轮流式回答」里显示，重新打开历史对话看不到（还没落库，见 `docs/PROGRESS.md` 的 M3-5 遗留项）。
+
 ## 怎么跑
 
 ```bash

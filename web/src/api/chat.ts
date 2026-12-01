@@ -27,8 +27,42 @@ export interface ChatMessage {
 export interface StreamHandlers {
   onThinking?: (text: string) => void
   onToken?: (text: string) => void
+  onToolRequest?: (payload: ToolRequestPayload) => void
+  onApprovalRequired?: (payload: ApprovalPayload) => void
+  onToolResult?: (payload: ToolResultPayload) => void
   onError?: (message: string, retryable: boolean) => void
   onDone?: (payload: { messageId: string; status: string; cancelled: boolean }) => void
+}
+
+/** 工具执行前的预览，确认弹窗用它说明「改什么、改哪个文件」。 */
+export interface ToolPreview {
+  summary: string
+  target: string | null
+  detail: string | null
+}
+
+/** 模型请求调用工具。 */
+export interface ToolRequestPayload {
+  id: string
+  name: string
+  arguments: string
+}
+
+/** 需要用户确认的工具调用。 */
+export interface ApprovalPayload {
+  requestId: string
+  tool: string
+  arguments: string
+  risk: 'READ' | 'WRITE' | 'DELETE'
+  preview?: ToolPreview | null
+}
+
+/** 工具执行结果。 */
+export interface ToolResultPayload {
+  id: string
+  name: string
+  content: string
+  error: boolean
 }
 
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
@@ -84,6 +118,14 @@ export function stopGeneration(id: string): Promise<{ stopped: boolean }> {
   return json<{ stopped: boolean }>(`/api/conversations/${id}/chat/stop`, { method: 'POST' })
 }
 
+/** 允许或拒绝一次工具调用；重复提交不会让工具执行两次。 */
+export function approveTool(requestId: string, approved: boolean): Promise<{ applied: boolean }> {
+  return json<{ applied: boolean }>(`/api/tool-approvals/${encodeURIComponent(requestId)}`, {
+    method: 'POST',
+    body: JSON.stringify({ approved }),
+  })
+}
+
 /**
  * 发送消息并读取 SSE 流。
  *
@@ -118,6 +160,12 @@ export async function streamChat(
       handlers.onThinking?.((payload as { text: string }).text ?? '')
     } else if (eventName === 'token') {
       handlers.onToken?.((payload as { text: string }).text ?? '')
+    } else if (eventName === 'tool_request') {
+      handlers.onToolRequest?.(payload as ToolRequestPayload)
+    } else if (eventName === 'approval_required') {
+      handlers.onApprovalRequired?.(payload as ApprovalPayload)
+    } else if (eventName === 'tool_result') {
+      handlers.onToolResult?.(payload as ToolResultPayload)
     } else if (eventName === 'error') {
       const error = payload as { message?: string; retryable?: boolean }
       handlers.onError?.(error.message ?? '未知错误', Boolean(error.retryable))

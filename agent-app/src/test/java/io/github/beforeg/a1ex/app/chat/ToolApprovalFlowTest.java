@@ -106,6 +106,14 @@ class ToolApprovalFlowTest {
             WRITE_INVOCATIONS.incrementAndGet();
             return "写入成功：" + arguments.get("path");
         }
+
+        @Override
+        public java.util.Optional<io.github.beforeg.a1ex.core.tool.ToolPreview> preview(
+                Map<String, Object> arguments) {
+            return java.util.Optional.of(
+                    new io.github.beforeg.a1ex.core.tool.ToolPreview(
+                            "要写入文件 " + arguments.get("path"), "C:\\测试\\a.txt", "+新的一行"));
+        }
     }
 
     /** 用测试工具覆盖注册表。 */
@@ -294,6 +302,7 @@ class ToolApprovalFlowTest {
 
         SseEvent approval = waitFor(events, "approval_required");
         String requestId = requestIdOf(approval);
+        assertThat(approval.data()).contains("preview").contains("要写入文件");
 
         assertThat(approve(requestId, true, cookie)).isTrue();
         // 重复确认：不生效，工具不会执行第二次
