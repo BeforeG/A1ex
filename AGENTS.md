@@ -40,6 +40,12 @@ docs/         架构、进度、前端导读、用户手册
 | 前端开发服务器 | `cd web && npm run dev` |
 | 前端检查与测试 | `cd web && npm run lint && npm run test` |
 
+### 环境注意
+
+- **仓库路径只能含 ASCII 字符**。实测（Windows 11 + JDK 21 + JaCoCo 0.8.16）：工作区路径里有中文或全角括号时，JaCoCo agent 用旧 IO 写 `jacoco.exec` 会把路径写坏、覆盖率文件不生成，`jacoco:check` 于是**静默跳过**。当前工作区为 `C:\Users\ASUS\Desktop\A1ex-Langchain4j`。
+- Spotless 的 google-java-format 需要 `.mvn/jvm.config` 里的 `--add-exports`；执行 `mvn spotless:check` 时若绕开 `./mvnw` 也要带上这些参数。
+- google-java-format 1.37.0 在本机 JDK 21 上会抛 `InvocationTargetException`（1.28.0、2.0.0 正常），已固定为 2.0.0。
+
 ## 测试分层
 
 | 层 | 工具 | 覆盖内容 |

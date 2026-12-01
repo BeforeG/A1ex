@@ -21,18 +21,28 @@
 
 | 编号 | 任务 | 状态 |
 | --- | --- | --- |
-| M0-1 | 克隆现有仓库并补充 README、`.gitattributes`、`.gitignore`、`AGENTS.md`、进度文件 | 进行中 |
-| M0-2 | Maven 多模块、Wrapper、BOM、Spotless | 未开始 |
+| M0-1 | 克隆现有仓库并补充 README、`.gitattributes`、`.gitignore`、`AGENTS.md`、进度文件 | 已完成 |
+| M0-2 | Maven 多模块、Wrapper、BOM、Spotless | 已完成 |
 | M0-3 | Vue 工程、ESLint、Vitest，接入 Maven 打包 | 未开始 |
 | M0-4 | `ci.yml` | 未开始 |
 
 ## 已完成
 
-_（暂无）_
+- **M0-1**：克隆 `BeforeG/A1ex`（初始提交 `b595258`，含 MIT LICENSE 与 README），补充 `README.md`、`AGENTS.md`、`.gitignore`、`.gitattributes`、`docs/PROGRESS.md`。
+- **M0-2**：Maven 多模块（`a1ex-parent` + `agent-core` / `agent-infra` / `agent-app`）、Maven Wrapper 3.3.4（Maven 3.10.2）、`spring-boot-dependencies` 4.2.0 与 `langchain4j-bom` 1.24.1 两个 BOM、Spotless（google-java-format 2.0.0，AOSP 风格）、JaCoCo（`agent-core` 行覆盖率 ≥ 80%，`check` 绑在 `verify`）。`./mvnw verify` 通过；`/api/health` 有真实 HTTP 测试。
 
 ## 进行中
 
-- **M0-1**：克隆 `BeforeG/A1ex`（初始提交 `b595258`，含 MIT LICENSE 与 README），补充仓库文档与忽略规则。
+- **M0-3**：Vue 3 + TypeScript 工程、ESLint、Vitest，接入 `frontend-maven-plugin` 打包进 `agent-app` 的 jar，首页与健康检查调通，写 `docs/FRONTEND.md`。
+
+## 踩过的坑（重要，避免重复）
+
+1. **工作区路径必须 ASCII**：路径含中文或全角括号时，JaCoCo agent 写 `jacoco.exec` 会写坏路径（实测会生成乱码目录），覆盖率门禁静默跳过。已把工作区从 `A1ex（Langchain4j）` 改名为 `A1ex-Langchain4j`。
+2. **google-java-format 1.37.0 在 JDK 21 上抛 `InvocationTargetException`**（1.28.0 与 2.0.0 正常）；已固定 2.0.0。
+3. **GJF 需要 `--add-exports`**：放在 `.mvn/jvm.config`，`mvnw` 与 `mvnw.cmd` 都会读取（`mvn` 直接命令行调用也读）。
+4. **Spring Boot 4 的 starter 改名**：`spring-boot-starter-web` 已 deprecated，用 `spring-boot-starter-webmvc`（Boot 4.2.0 的 POM 描述里写明）。
+5. **Spotless 换行**：显式设 `lineEndings=UNIX`，与 `.gitattributes` 的 `eol=lf` 一致，避免 Windows/Linux 假失败。
+
 
 ## 版本核对记录（开工时查证）
 
@@ -42,7 +52,10 @@ _（暂无）_
 | Spring Boot | 4.2.0 | Maven Central `spring-boot-dependencies` 最新稳定版（4.3.x 未发布） |
 | LangChain4j | 1.24.1（`langchain4j-bom`） | Maven Central 最新；与计划基线一致 |
 | Maven | 3.10.2 | Maven Central 最新稳定版 |
-| Node.js | 26.x LTS | nodejs.org `index.json` 最新 LTS（Lithium） |
+| Node.js | 26.x LTS | nodejs.org `index.json` 最新 LTS（Lithium），M0-3 由 `frontend-maven-plugin` 下载 |
+| spotless-maven-plugin | 3.12.0 | Maven Central 最新 |
+| google-java-format | 2.0.0 | 1.37.0 在本机 JDK 21 上报错，见「踩过的坑」 |
+| jacoco-maven-plugin | 0.8.16 | Maven Central 最新 |
 
 ## 遗留问题
 
