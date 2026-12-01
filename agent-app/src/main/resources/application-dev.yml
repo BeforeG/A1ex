@@ -1,0 +1,5 @@
+# 开发模式配置：前端由 Vite 在 5173 提供，跨端口访问后端需要放行这个来源。
+# 启动方式：./mvnw -pl agent-app spring-boot:run -Dspring-boot.run.profiles=dev
+a1ex:
+  security:
+    extra-origins: http://127.0.0.1:5173,http://localhost:5173

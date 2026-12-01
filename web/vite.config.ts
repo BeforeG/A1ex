@@ -14,9 +14,14 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
+      // /auth 也要转发：本地访问控制会先要求用启动令牌换会话 Cookie
       '/api': {
         target: 'http://127.0.0.1:8080',
-        changeOrigin: false,
+        changeOrigin: true,
+      },
+      '/auth': {
+        target: 'http://127.0.0.1:8080',
+        changeOrigin: true,
       },
     },
   },
