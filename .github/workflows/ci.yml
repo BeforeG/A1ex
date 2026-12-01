@@ -49,7 +49,7 @@ jobs:
         run: bash scripts/secret-scan.sh
 
       - name: 上传 jar
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v6
         with:
           name: a1ex-jar
           path: agent-app/target/agent-app-*.jar
@@ -57,7 +57,7 @@ jobs:
 
       - name: 上传覆盖率报告
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v6
         with:
           name: jacoco-report
           path: agent-core/target/site/jacoco/
