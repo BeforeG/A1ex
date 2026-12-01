@@ -77,6 +77,7 @@ public class ChatService {
     private final PermissionPolicy permissionPolicy;
     private final ToolApprovalService approvals;
     private final ToolAuditRepository audit;
+    private final KnowledgeRetriever knowledgeRetriever;
     private final Map<String, ChatRun> runs = new ConcurrentHashMap<>();
 
     public ChatService(
@@ -86,7 +87,8 @@ public class ChatService {
             ToolRegistry tools,
             PermissionPolicy permissionPolicy,
             ToolApprovalService approvals,
-            ToolAuditRepository audit) {
+            ToolAuditRepository audit,
+            KnowledgeRetriever knowledgeRetriever) {
         this.conversations = conversations;
         this.messages = messages;
         this.resolver = resolver;
@@ -94,6 +96,7 @@ public class ChatService {
         this.permissionPolicy = permissionPolicy;
         this.approvals = approvals;
         this.audit = audit;
+        this.knowledgeRetriever = knowledgeRetriever;
     }
 
     /**
@@ -111,7 +114,7 @@ public class ChatService {
         conversations.appendUserMessage(conversationId, content);
 
         SseEmitter emitter = new SseEmitter(0L);
-        ChatRun run = new ChatRun(conversationId, emitter);
+        ChatRun run = new ChatRun(conversationId, emitter, content);
         runs.put(conversationId, run);
         emitter.onCompletion(() -> runs.remove(conversationId, run));
         emitter.onTimeout(() -> {
@@ -149,6 +152,7 @@ public class ChatService {
                     messages.listByConversation(run.conversationId);
             List<ChatMessage> context =
                     new ArrayList<>(toLangChain4j(assembleContext(settings, history)));
+            injectKnowledge(run, context);
 
             Throwable failure = null;
             for (int step = 1; step <= MAX_STEPS; step++) {
@@ -226,6 +230,30 @@ public class ChatService {
                         ? new ModelHistorySummarizer(resolver.provider().chatModel(settings))
                         : null;
         return new ContextAssembler(contextBudget).assemble(history, summarizer);
+    }
+
+    /**
+     * 用最新一条用户消息检索知识库，把资料插到系统提示后面，并把来源发给前端。
+     *
+     * <p>检索失败不影响对话：记一条警告，当作知识库为空继续回答。
+     */
+    private void injectKnowledge(ChatRun run, List<ChatMessage> context) {
+        List<KnowledgeRetriever.Snippet> snippets;
+        try {
+            snippets = knowledgeRetriever.retrieve(run.userContent);
+        } catch (RuntimeException e) {
+            log.warn("知识库检索失败，本次回答不注入资料：{}", e.getMessage());
+            return;
+        }
+        if (snippets.isEmpty()) {
+            return;
+        }
+        int position = 0;
+        while (position < context.size() && context.get(position) instanceof SystemMessage) {
+            position++;
+        }
+        context.add(position, SystemMessage.from(knowledgeRetriever.systemPrompt(snippets)));
+        send(run, "sources", Map.of("snippets", KnowledgeRetriever.sourcesPayload(snippets)));
     }
 
     /** 一轮模型调用，内部处理限流重试。 */
@@ -525,13 +553,15 @@ public class ChatService {
     /** 一次正在进行的回答。 */
     private static final class ChatRun {
         private final String conversationId;
+        private final String userContent;
         private final SseEmitter emitter;
         private final AtomicBoolean cancelled = new AtomicBoolean(false);
         private final CompletableFuture<Void> finished = new CompletableFuture<>();
 
-        private ChatRun(String conversationId, SseEmitter emitter) {
+        private ChatRun(String conversationId, SseEmitter emitter, String userContent) {
             this.conversationId = conversationId;
             this.emitter = emitter;
+            this.userContent = userContent;
         }
 
         boolean cancelled() {

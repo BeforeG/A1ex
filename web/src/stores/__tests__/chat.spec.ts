@@ -215,4 +215,36 @@ describe('chat store', () => {
     })
     expect(store.pendingApproval).toBeNull()
   })
+
+  it('收到知识库来源时记下来，切换会话后清空', async () => {
+    vi.mocked(listConversations).mockResolvedValue([conversation])
+    vi.mocked(listMessages).mockResolvedValue([])
+
+    const store = useChatStore()
+    vi.mocked(streamChat).mockImplementation(async (_id, _content, handlers) => {
+      handlers.onSources?.({
+        snippets: [
+          {
+            index: 1,
+            documentId: 'd1',
+            title: '产品说明',
+            preview: 'A1ex 支持私有知识库',
+            score: 0.81,
+          },
+        ],
+      })
+      handlers.onToken?.('根据资料')
+      handlers.onDone?.({ messageId: 'm2', status: 'complete', cancelled: false })
+    })
+
+    await store.loadConversations()
+    await store.select('c1')
+    await store.send('知识库是什么')
+
+    expect(store.sources).toHaveLength(1)
+    expect(store.sources[0]!.title).toBe('产品说明')
+
+    await store.select('c1')
+    expect(store.sources).toHaveLength(0)
+  })
 })

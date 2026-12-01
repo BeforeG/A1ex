@@ -13,6 +13,7 @@ import {
   type ApprovalPayload,
   type ChatMessage,
   type Conversation,
+  type SourceSnippet,
 } from '@/api/chat'
 
 /** 一次工具调用在界面上的状态。 */
@@ -47,6 +48,9 @@ export const useChatStore = defineStore('chat', () => {
   /** 正在等待用户确认的工具调用。 */
   const pendingApproval = ref<ApprovalPayload | null>(null)
 
+  /** 本轮回答用到的知识库资料（来源引用）。 */
+  const sources = ref<SourceSnippet[]>([])
+
   const current = computed(
     () => conversations.value.find((item) => item.id === currentId.value) ?? null,
   )
@@ -62,6 +66,7 @@ export const useChatStore = defineStore('chat', () => {
   async function select(id: string): Promise<void> {
     currentId.value = id
     error.value = null
+    sources.value = []
     await loadMessages()
   }
 
@@ -133,6 +138,7 @@ export const useChatStore = defineStore('chat', () => {
     streamingContent.value = ''
     streamingThinking.value = ''
     toolSteps.value = []
+    sources.value = []
     pendingApproval.value = null
 
     // 先把用户消息显示出来，不用等后端返回
@@ -190,6 +196,9 @@ export const useChatStore = defineStore('chat', () => {
           if (pendingApproval.value) {
             pendingApproval.value = null
           }
+        },
+        onSources: (payload) => {
+          sources.value = payload.snippets
         },
         onError: (message) => {
           error.value = message
@@ -252,6 +261,7 @@ export const useChatStore = defineStore('chat', () => {
     stopped,
     toolSteps,
     pendingApproval,
+    sources,
     loadConversations,
     loadMessages,
     select,
