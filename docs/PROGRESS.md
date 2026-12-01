@@ -125,3 +125,20 @@
 - 测试连接用 `GET <baseUrl>/models`，把结果分成 `OK` / `MISSING_KEY` / `INVALID_KEY`（401/403）/ `NETWORK`（DNS、拒绝连接、超时、TLS）/ `SERVER`（其他状态码），界面据此给不同提示。
 - 目录浏览由后端提供（网页拿不到本地绝对路径），也允许手填；工作区校验拒绝配置目录、数据目录及其子目录，也拒绝把两者包在工作区里。
 - 测试：`agent-infra` 从 34 到 58 个（配置读写、工作区持久化与损坏容错、Key 存储与 ACL、连接测试五种分类、工作区校验），`agent-app` 从 19 到 29 个（设置接口 10 个，含 401、掩码、400、工作区拒绝、换目录写 bootstrap.json），前端 16 个（设置 store 7 个、设置页 2 个、首页 3 个）。
+
+## M2 任务
+
+| 编号 | 任务 | 状态 |
+| --- | --- | --- |
+| M2-1 | ModelProvider 与 DeepSeek 适配器 | 已完成（PR #14） |
+| M2-2 | 会话与消息接口、持久化 | 已完成（PR #15） |
+| M2-3 | SSE 流式、停止生成、错误与限流重试 | 已完成（PR #16） |
+| M2-4 | 上下文预算、裁剪与摘要 | 已完成（PR #17） |
+| M2-5 | 聊天界面：Markdown、代码高亮、思考折叠 | 进行中 |
+
+## M2-5 说明
+
+- 前端新增 `/chat`：左侧会话列表（新建/删除），右侧消息流 + 输入框；流式回答实时追加，思考内容折叠展示，中断的回答显示「已中断」。
+- `api/chat.ts`：普通 JSON 用于会话 CRUD；发消息用 `fetch` 读 SSE（EventSource 不支持 POST），自己解析 `event:` / `data:` 行。
+- `utils/markdown.ts`：markdown-it 渲染（`html: false`）+ highlight.js 代码高亮 + DOMPurify 白名单清洗；模型输出当不可信内容处理。
+- 测试：markdown XSS 过滤 5 个、chat store 5 个。
