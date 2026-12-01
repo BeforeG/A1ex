@@ -2,6 +2,7 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 
 import {
+  approveTool,
   createConversation as createConversationApi,
   deleteConversation as deleteConversationApi,
   listConversations,
@@ -9,9 +10,19 @@ import {
   renameConversation as renameConversationApi,
   stopGeneration,
   streamChat,
+  type ApprovalPayload,
   type ChatMessage,
   type Conversation,
 } from '@/api/chat'
+
+/** 一次工具调用在界面上的状态。 */
+export interface ToolStep {
+  id: string
+  name: string
+  arguments: string
+  status: 'running' | 'waiting' | 'done' | 'error' | 'rejected'
+  result: string | null
+}
 
 /**
  * 聊天页状态。
@@ -30,6 +41,11 @@ export const useChatStore = defineStore('chat', () => {
   const streamingContent = ref('')
   const streamingThinking = ref('')
   const stopped = ref(false)
+
+  /** 本轮回答里的工具调用过程（只在流式期间展示，历史消息里暂不落库）。 */
+  const toolSteps = ref<ToolStep[]>([])
+  /** 正在等待用户确认的工具调用。 */
+  const pendingApproval = ref<ApprovalPayload | null>(null)
 
   const current = computed(
     () => conversations.value.find((item) => item.id === currentId.value) ?? null,
@@ -116,6 +132,8 @@ export const useChatStore = defineStore('chat', () => {
     stopped.value = false
     streamingContent.value = ''
     streamingThinking.value = ''
+    toolSteps.value = []
+    pendingApproval.value = null
 
     // 先把用户消息显示出来，不用等后端返回
     messages.value = [
@@ -140,6 +158,38 @@ export const useChatStore = defineStore('chat', () => {
         },
         onToken: (text) => {
           streamingContent.value += text
+        },
+        onToolRequest: (payload) => {
+          toolSteps.value = [
+            ...toolSteps.value,
+            {
+              id: payload.id,
+              name: payload.name,
+              arguments: payload.arguments,
+              status: 'running',
+              result: null,
+            },
+          ]
+        },
+        onApprovalRequired: (payload) => {
+          pendingApproval.value = payload
+          const steps = [...toolSteps.value]
+          for (let index = steps.length - 1; index >= 0; index--) {
+            if (steps[index]!.status === 'running') {
+              steps[index] = { ...steps[index]!, status: 'waiting' }
+              break
+            }
+          }
+          toolSteps.value = steps
+        },
+        onToolResult: (payload) => {
+          const status = payload.error ? 'error' : 'done'
+          toolSteps.value = toolSteps.value.map((step) =>
+            step.id === payload.id ? { ...step, status, result: payload.content } : step,
+          )
+          if (pendingApproval.value) {
+            pendingApproval.value = null
+          }
         },
         onError: (message) => {
           error.value = message
@@ -169,6 +219,26 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
+  /** 允许或拒绝当前等待确认的工具调用。 */
+  async function approve(approved: boolean): Promise<void> {
+    const approval = pendingApproval.value
+    if (!approval) {
+      return
+    }
+    pendingApproval.value = null
+    try {
+      await approveTool(approval.requestId, approved)
+      toolSteps.value = toolSteps.value.map((step) => {
+        if (step.status !== 'waiting') {
+          return step
+        }
+        return { ...step, status: approved ? 'running' : 'rejected' }
+      })
+    } catch (cause) {
+      error.value = cause instanceof Error ? cause.message : String(cause)
+    }
+  }
+
   return {
     conversations,
     currentId,
@@ -180,6 +250,8 @@ export const useChatStore = defineStore('chat', () => {
     streamingContent,
     streamingThinking,
     stopped,
+    toolSteps,
+    pendingApproval,
     loadConversations,
     loadMessages,
     select,
@@ -188,5 +260,6 @@ export const useChatStore = defineStore('chat', () => {
     remove,
     send,
     stop,
+    approve,
   }
 })

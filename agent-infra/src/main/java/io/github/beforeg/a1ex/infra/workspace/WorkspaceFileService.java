@@ -1,6 +1,7 @@
 package io.github.beforeg.a1ex.infra.workspace;
 
 import io.github.beforeg.a1ex.core.tool.ToolException;
+import io.github.beforeg.a1ex.core.tool.ToolPreview;
 import io.github.beforeg.a1ex.infra.config.DataDirectory;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -335,6 +336,69 @@ public final class WorkspaceFileService {
         return action + "文件：" + file + "（" + bytes.length + " 字节，UTF-8）";
     }
 
+    /** 写入前预览：目标路径、大小变化与逐行差异，给确认弹窗用。 */
+    public ToolPreview previewWrite(String rawPath, String content, boolean append) {
+        String text = content == null ? "" : content;
+        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length > MAX_WRITE_BYTES) {
+            throw new ToolException(
+                    "内容太大（"
+                            + formatSize(bytes.length)
+                            + "），单次写入上限是 "
+                            + formatSize(MAX_WRITE_BYTES)
+                            + "。");
+        }
+        Path file = guard.resolveForWrite(rawPath);
+        boolean existed = Files.exists(file);
+        long previousBytes = existed ? sizeOfBytes(file) : 0;
+        List<String> beforeLines = existed ? readTextLines(file) : List.of();
+        List<String> newLines = text.lines().toList();
+        String diff;
+        if (append || !existed) {
+            diff = LineDiff.added(newLines);
+        } else if (beforeLines == null) {
+            diff = "原文件不是 UTF-8 文本，覆盖后原内容不可恢复";
+        } else {
+            diff = LineDiff.unified(beforeLines, newLines);
+        }
+        String name = file.getFileName().toString();
+        String summary;
+        if (!existed) {
+            summary = "新建文件 " + name + "（" + formatSize(bytes.length) + "）";
+        } else if (append) {
+            summary =
+                    "追加到文件 "
+                            + name
+                            + "（当前 "
+                            + formatSize(previousBytes)
+                            + "，追加 "
+                            + newLines.size()
+                            + " 行）";
+        } else {
+            summary =
+                    "覆盖文件 "
+                            + name
+                            + "（"
+                            + formatSize(previousBytes)
+                            + " → "
+                            + formatSize(bytes.length)
+                            + "）";
+        }
+        return new ToolPreview(summary, file.toString(), diff);
+    }
+
+    /** 删除前预览：目标路径、大小，并说明会移到回收目录。 */
+    public ToolPreview previewDelete(String rawPath) {
+        Path file = guard.resolveExisting(rawPath);
+        if (!Files.isRegularFile(file)) {
+            throw new ToolException("只能删除普通文件，目录请自己处理：" + rawPath);
+        }
+        return new ToolPreview(
+                "删除文件 " + file.getFileName() + "（" + sizeOf(file) + "）：移到回收目录，可以恢复",
+                file.toString(),
+                null);
+    }
+
     /** 把文件移到数据目录下的回收目录（不真正删除，用户可恢复）。 */
     public String delete(String rawPath) {
         Path file = guard.resolveExisting(rawPath);
@@ -390,6 +454,14 @@ public final class WorkspaceFileService {
             return formatSize(Files.size(file));
         } catch (IOException e) {
             return "大小未知";
+        }
+    }
+
+    private static long sizeOfBytes(Path file) {
+        try {
+            return Files.size(file);
+        } catch (IOException e) {
+            return -1;
         }
     }
 
