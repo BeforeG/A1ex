@@ -14,6 +14,11 @@
   <name>agent-app</name>
   <description>Spring Boot 启动、REST、SSE、安全过滤、打包</description>
 
+  <properties>
+    <!-- 前端工程不在 Maven 模块里，由 frontend-maven-plugin 调用 npm 构建后复制进 jar -->
+    <frontend.dir>${project.basedir}/../web</frontend.dir>
+  </properties>
+
   <dependencies>
     <dependency>
       <groupId>io.github.beforeg</groupId>
@@ -42,8 +47,74 @@
         <directory>src/main/resources</directory>
         <filtering>true</filtering>
       </resource>
+      <!-- Vue 构建产物：由下面的 frontend-maven-plugin 在 generate-resources 阶段生成 -->
+      <resource>
+        <directory>${frontend.dir}/dist</directory>
+        <targetPath>static</targetPath>
+        <filtering>false</filtering>
+      </resource>
     </resources>
     <plugins>
+      <plugin>
+        <groupId>com.github.eirslett</groupId>
+        <artifactId>frontend-maven-plugin</artifactId>
+        <configuration>
+          <workingDirectory>${frontend.dir}</workingDirectory>
+          <installDirectory>${project.build.directory}</installDirectory>
+        </configuration>
+        <executions>
+          <execution>
+            <id>install-node-and-npm</id>
+            <phase>generate-resources</phase>
+            <goals>
+              <goal>install-node-and-npm</goal>
+            </goals>
+            <configuration>
+              <nodeVersion>${node.version}</nodeVersion>
+            </configuration>
+          </execution>
+          <execution>
+            <id>npm-install</id>
+            <phase>generate-resources</phase>
+            <goals>
+              <goal>npm</goal>
+            </goals>
+            <configuration>
+              <arguments>install --no-fund --no-audit --prefer-offline</arguments>
+            </configuration>
+          </execution>
+          <execution>
+            <id>npm-lint</id>
+            <phase>generate-resources</phase>
+            <goals>
+              <goal>npm</goal>
+            </goals>
+            <configuration>
+              <arguments>run lint</arguments>
+            </configuration>
+          </execution>
+          <execution>
+            <id>npm-build</id>
+            <phase>generate-resources</phase>
+            <goals>
+              <goal>npm</goal>
+            </goals>
+            <configuration>
+              <arguments>run build</arguments>
+            </configuration>
+          </execution>
+          <execution>
+            <id>npm-test</id>
+            <phase>test</phase>
+            <goals>
+              <goal>npm</goal>
+            </goals>
+            <configuration>
+              <arguments>run test:unit</arguments>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
       <plugin>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>

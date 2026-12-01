@@ -1,0 +1,19 @@
+import { createApp } from 'vue'
+import { createPinia } from 'pinia'
+import ElementPlus from 'element-plus'
+import zhCn from 'element-plus/es/locale/lang/zh-cn'
+
+import 'element-plus/dist/index.css'
+import './assets/main.css'
+
+import App from './App.vue'
+import router from './router'
+
+// 相当于 Spring 的 @SpringBootApplication：注册插件（Pinia、路由、UI 组件库）后挂载根组件
+const app = createApp(App)
+
+app.use(createPinia())
+app.use(router)
+app.use(ElementPlus, { locale: zhCn })
+
+app.mount('#app')

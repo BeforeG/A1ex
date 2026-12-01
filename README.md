@@ -8,6 +8,8 @@ A1ex 是一个单用户、本地运行、开源的个人智能体：Spring Boot 
 
 当前状态：**M0 工程骨架**（详见 [docs/PROGRESS.md](docs/PROGRESS.md)）。
 
+![首页](docs/images/m0-home.png)
+
 ## 功能范围（首版）
 
 | 功能 | 首版做到什么程度 | 里程碑 |

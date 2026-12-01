@@ -23,17 +23,20 @@
 | --- | --- | --- |
 | M0-1 | 克隆现有仓库并补充 README、`.gitattributes`、`.gitignore`、`AGENTS.md`、进度文件 | 已完成 |
 | M0-2 | Maven 多模块、Wrapper、BOM、Spotless | 已完成 |
-| M0-3 | Vue 工程、ESLint、Vitest，接入 Maven 打包 | 未开始 |
+| M0-3 | Vue 工程、ESLint、Vitest，接入 Maven 打包 | 已完成 |
 | M0-4 | `ci.yml` | 未开始 |
 
 ## 已完成
 
 - **M0-1**：克隆 `BeforeG/A1ex`（初始提交 `b595258`，含 MIT LICENSE 与 README），补充 `README.md`、`AGENTS.md`、`.gitignore`、`.gitattributes`、`docs/PROGRESS.md`。
 - **M0-2**：Maven 多模块（`a1ex-parent` + `agent-core` / `agent-infra` / `agent-app`）、Maven Wrapper 3.3.4（Maven 3.10.2）、`spring-boot-dependencies` 4.2.0 与 `langchain4j-bom` 1.24.1 两个 BOM、Spotless（google-java-format 2.0.0，AOSP 风格）、JaCoCo（`agent-core` 行覆盖率 ≥ 80%，`check` 绑在 `verify`）。`./mvnw verify` 通过；`/api/health` 有真实 HTTP 测试。
+- **M0-3**：`web/` 用 create-vue 生成（Vue 3 + TS + Router + Pinia + Vitest + ESLint），接入 Element Plus；首页 `/` 显示后端连接卡片（状态/服务名/版本）。`frontend-maven-plugin` 自动下载 Node 26.14.0，在 `generate-resources` 阶段跑 `npm install` → `lint` → `build`，把 `web/dist` 复制进 jar 的 `static/`；**`npm run test:unit` 绑在 `test` 阶段**，所以 `./mvnw verify` 同时跑前后端测试。`docs/FRONTEND.md` 讲清目录、启动方式、请求链路与「改一处文字」实操。截图见 `docs/images/m0-home.png`。
+
+**M0-3 验收记录**（2026-12-01）：`java -jar agent-app/target/agent-app-0.0.1-SNAPSHOT.jar` 启动后，`GET /` 返回 200 + Vue 页面，`GET /api/health` 返回 `{"status":"ok","name":"a1ex","version":"0.0.1-SNAPSHOT"}`，`GET /assets/index-*.js` 返回 200；无头 Edge 截图确认页面渲染出「正常 / a1ex / 0.0.1-SNAPSHOT」。
 
 ## 进行中
 
-- **M0-3**：Vue 3 + TypeScript 工程、ESLint、Vitest，接入 `frontend-maven-plugin` 打包进 `agent-app` 的 jar，首页与健康检查调通，写 `docs/FRONTEND.md`。
+- **M0-4**：`.github/workflows/ci.yml`（Windows 上跑格式、前后端测试、覆盖率、构建、密钥扫描），以及 `dependabot.yml`。
 
 ## 踩过的坑（重要，避免重复）
 
