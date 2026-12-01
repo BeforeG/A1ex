@@ -11,7 +11,7 @@
 | M1 | v0.1.0 | 配置与基础设施 | 已完成（标签待验收后打） |
 | M2 | v0.2.0 | 对话与流式输出 | 已完成（标签待验收后打） |
 | M3 | v0.3.0 | 工具调用与确认 | 已完成（标签待验收后打） |
-| M4 | v0.4.0 | 私有知识库 | 进行中（M4-1～M4-4 已完成） |
+| M4 | v0.4.0 | 私有知识库 | 已完成（M4-1～M4-5，待作者验收） |
 | M5 | v0.5.0 | 长期记忆与画像 | 未开始 |
 | M6 | v0.6.0 | 规划与多步执行 | 未开始 |
 | M7 | v0.7.0 | 定时任务与图片输入 | 未开始 |
@@ -193,7 +193,7 @@
 | M4-2 | 本地嵌入、向量落库、启动载入 | 已完成（见下） |
 | M4-3 | 检索、注入、来源引用 | 已完成（见下） |
 | M4-4 | 知识库页面与开关 | 已完成（见下） |
-| M4-5 | 发布流程与 Windows 打包，界面提供「退出应用」 | 未开始 |
+| M4-5 | 发布流程与 Windows 打包，界面提供「退出应用」 | 已完成（见下） |
 
 ## M4-1 说明
 
@@ -214,7 +214,7 @@
 - 索引：`EmbeddingIndex` 放在内存里（SQLite 仍是唯一数据来源），向量写入时归一化，检索用点积即余弦相似度，按分数倒序取前 K；写入加写锁、检索加读锁。删除文档时同时移除索引，删完检索不到。
 - 启动载入：`KnowledgeIndex` 在应用启动（Flyway 迁移完成后）把所有带向量的切块读进内存索引；M4-1 时期没有向量的旧切块会被跳过，并计入状态里的 `chunksWithoutEmbedding`，删掉重新导入即可补上。
 - 接口：`DELETE /api/knowledge/documents/{id}` 现在返回 `{deleted, removedChunks}`；新增 `GET /api/knowledge/status` → `{documents, chunks, indexedChunks, chunksWithoutEmbedding, dimension}`，用来验收「启动载入」。
-- 装配：`TextEmbedder` 标了 `@Lazy`，应用启动只创建代理，第一次导入才加载模型；模型初始化失败只让该文件导入失败，不会拖垮整个应用启动。
+- 装配：`TextEmbedder` 标了 `@Lazy`，使用方通过 `ObjectProvider` 取，应用启动不加载模型；模型初始化失败只让那一次导入/检索失败，不会拖垮整个应用启动（M4-5 打包时发现并修正了注入方式，见 M4-5 说明）。
 - 测试：编解码 5、索引 8、门面 4、存储 6（含向量往返、旧数据无向量）、导入 6（含向量落库进索引、嵌入失败不留数据、删除后检索不到）、真实模型 5（512 维、确定性、语义接近、批量、空输入）、接口 2（真实模型端到端 + 状态 + 删除后索引清零）。
 - 验证「离线可建索引」：`LocalTextEmbedderTest` 不访问任何网络；接口测试同样只在本机进程内跑真实模型。
 
@@ -236,3 +236,13 @@
 - 统计兜底：页面直接显示 `chunksWithoutEmbedding`，M4-1 时期导入的旧文档会提示「删除后重新导入即可补上」。
 - 测试：开关存储 2、接口 3（默认开启/关闭再打开/缺字段 400）、注入端到端 3（有资料注入、关掉不检索、开着但为空发空事件）；前端新增 6（页面 4 + 无相关内容提示 1 + store `sourcesReceived` 1）。
 - 已知限制：页面没有搜索/预览文档正文的入口（检索只在聊天里用）；导入进度只保存在后端内存，最多 20 个任务，刷新页面后旧任务进度查不到。
+
+## M4-5 说明
+
+- 退出应用：右上角「退出应用」→ 二次确认 → `POST /api/app/exit`。`ExitService` 先让 HTTP 响应正常返回，200ms 后在虚拟线程里关闭 Spring 上下文（释放 SQLite 连接池等）再 `System.exit(0)`；重复点击只退出一次。接口需要会话 Cookie，没登录的请求被 401 拦下。
+- Windows 打包：`scripts/package-windows.sh [版本号]` 用 `jpackage --type app-image` 把 Spring Boot fat jar + 精简 JDK 运行时打成 `agent-app/target/dist/A1ex/`（内含 `A1ex.exe`、`app/`、`runtime/`），再压成 `agent-app/target/A1ex-<版本>-win-x64.zip`。用户解压后双击 `A1ex.exe` 即可启动，不需要装 Java；控制台会打印带一次性令牌的入口链接。
+- 发布流程：`.github/workflows/release.yml` 监听 `v*` 标签——完整跑 `./mvnw verify`、打 Windows 包、上传 artifact、用 `gh release create --generate-notes` 创建 GitHub Release。也可以手动触发（只打包上传，不建 Release）。
+- 实测（Windows 11 + JDK 21）：应用目录约 355 MB，zip 约 247 MB（体积主要来自 214 MB 的 fat jar，里面包含 bge 模型和 ONNX 运行时）。启动 exe 后 `/api/health` 正常返回；用会话 Cookie 走完整流程：上传 TXT → 真实 bge 模型在打包环境里从 jar 内加载 → `dimension=512`、`indexedChunks=1` → `POST /api/app/exit` 后进程消失、端口关闭。启动时没有加载模型（改用 `ObjectProvider` 后才导入/检索时加载），因此「首次启动」不再受模型初始化影响。
+- 打包时发现并修掉一个真问题：之前嵌入模型虽然在 `@Lazy` Bean 里，但注入点直接要 `TextEmbedder`，Spring 仍会在启动时创建它；模型初始化失败（例如 DJL 本地库问题）会让整个应用起不来。现在使用方都通过 `ObjectProvider` 取，启动完全不碰模型，第一次导入/检索才初始化，失败只影响那一次操作。
+- 测试：退出接口 2（无会话 401、带会话触发且重复请求无副作用）、前端退出按钮 1；打包脚本在本地实跑通过。
+- 已知限制：发布包没有代码签名，Windows SmartScreen 可能提示；首次启动仍需用户自己从控制台复制入口链接（还没做自动打开浏览器）；只在 Windows 11 x64 实测。

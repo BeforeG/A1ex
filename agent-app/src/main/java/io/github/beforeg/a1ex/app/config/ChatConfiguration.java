@@ -31,6 +31,7 @@ import io.github.beforeg.a1ex.infra.workspace.WorkspacePathGuard;
 import java.nio.file.Path;
 import java.util.List;
 import javax.sql.DataSource;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -90,8 +91,8 @@ public class ChatConfiguration {
     /** 知识库检索：问题向量在内存索引里找资料，注入到对话的系统提示里。 */
     @Bean
     public KnowledgeRetriever knowledgeRetriever(
-            EmbeddingIndex embeddingIndex, TextEmbedder textEmbedder) {
-        return new KnowledgeRetriever(embeddingIndex, textEmbedder);
+            EmbeddingIndex embeddingIndex, ObjectProvider<TextEmbedder> textEmbedder) {
+        return new KnowledgeRetriever(embeddingIndex, textEmbedder::getObject);
     }
 
     @Bean

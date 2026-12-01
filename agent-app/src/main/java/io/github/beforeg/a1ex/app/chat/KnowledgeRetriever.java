@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * 知识库检索：把用户问题变成向量，在内存索引里找最相近的几条切块，拼成注入给模型的系统提示。
@@ -33,9 +34,9 @@ public final class KnowledgeRetriever {
             int index, String documentId, String title, String content, double score) {}
 
     private final EmbeddingIndex index;
-    private final TextEmbedder embedder;
+    private final Supplier<TextEmbedder> embedder;
 
-    public KnowledgeRetriever(EmbeddingIndex index, TextEmbedder embedder) {
+    public KnowledgeRetriever(EmbeddingIndex index, Supplier<TextEmbedder> embedder) {
         this.index = index;
         this.embedder = embedder;
     }
@@ -50,7 +51,7 @@ public final class KnowledgeRetriever {
         if (question == null || question.isBlank() || index.size() == 0) {
             return List.of();
         }
-        List<EmbeddingIndex.Hit> hits = index.search(embedder.embed(question), TOP_K);
+        List<EmbeddingIndex.Hit> hits = index.search(embedder.get().embed(question), TOP_K);
         List<Snippet> snippets = new ArrayList<>();
         for (EmbeddingIndex.Hit hit : hits) {
             if (hit.score() < MIN_SCORE) {

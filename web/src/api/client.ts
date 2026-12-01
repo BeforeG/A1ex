@@ -155,3 +155,8 @@ export function listDirectories(path?: string): Promise<DirectoryListing> {
   const query = path ? `?path=${encodeURIComponent(path)}` : ''
   return request<DirectoryListing>(`/api/settings/directories${query}`)
 }
+
+/** 退出应用：后端返回后稍等片刻结束进程，前端只能提示用户。 */
+export function exitApp(): Promise<{ exiting: boolean }> {
+  return request<{ exiting: boolean }>('/api/app/exit', { method: 'POST', body: '{}' })
+}

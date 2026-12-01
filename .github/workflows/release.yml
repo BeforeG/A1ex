@@ -1,0 +1,80 @@
+name: Release
+
+# 打 tag（v0.4.0 这类）时自动构建、跑测试、打包 Windows 应用并创建 GitHub Release。
+# 也可以在 Actions 页面手动触发，只跑构建与打包、上传 artifact，不创建 Release。
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 版本号（例如 0.4.0）
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows-package:
+    name: Windows 发布包
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v5
+
+      - name: 安装 JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: 缓存 npm 下载
+        uses: actions/cache@v5
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
+          restore-keys: |
+            npm-${{ runner.os }}-
+
+      - name: 计算版本号
+        shell: bash
+        run: |
+          VERSION="${{ github.event.inputs.version || github.ref_name }}"
+          VERSION="${VERSION#v}"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "版本号：$VERSION"
+
+      # 发布前必须完整跑一遍测试，避免把坏版本发出去
+      - name: 构建与测试
+        shell: bash
+        run: bash mvnw -B verify
+
+      - name: 打包 Windows 应用（自带 Java 运行时）
+        shell: bash
+        run: bash scripts/package-windows.sh "$VERSION"
+
+      - name: 上传发布包
+        uses: actions/upload-artifact@v6
+        with:
+          name: A1ex-${{ env.VERSION }}-win-x64
+          path: agent-app/target/A1ex-${{ env.VERSION }}-win-x64.zip
+          if-no-files-found: error
+
+      - name: 创建 GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            "agent-app/target/A1ex-${VERSION}-win-x64.zip" \
+            --title "A1ex $GITHUB_REF_NAME" \
+            --generate-notes

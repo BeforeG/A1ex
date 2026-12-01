@@ -12,6 +12,7 @@ import io.github.beforeg.a1ex.infra.knowledge.TextEmbedder;
 import javax.sql.DataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
@@ -58,7 +59,8 @@ public class KnowledgeConfiguration {
     /**
      * 本地嵌入模型，用进程内的 bge-small-zh-v1.5 量化模型，模型文件随 jar 发布，断网也能用。
      *
-     * <p>标了 {@link Lazy}：应用启动时只创建代理，第一次导入或检索才真正加载 ONNX 模型。这样启动不被模型拖慢， 模型初始化失败也只影响导入结果，不会让整个应用起不来。
+     * <p>标了 {@link Lazy}，并且使用方都通过 {@link ObjectProvider} 取，所以应用启动时既不创建 Bean 也不加载 ONNX 模型；
+     * 只有第一次导入文档或第一次检索才真正初始化。这样打包后的应用启动不会被模型拖慢，模型初始化失败也只让那一次导入/检索失败， 不会让整个应用起不来。
      */
     @Bean
     @Lazy
@@ -70,9 +72,9 @@ public class KnowledgeConfiguration {
     public KnowledgeImportService knowledgeImportService(
             DocumentRepository documentRepository,
             DocumentTextParser documentTextParser,
-            TextEmbedder textEmbedder,
+            ObjectProvider<TextEmbedder> textEmbedder,
             KnowledgeIndex knowledgeIndex) {
         return new KnowledgeImportService(
-                documentRepository, documentTextParser, textEmbedder, knowledgeIndex);
+                documentRepository, documentTextParser, textEmbedder::getObject, knowledgeIndex);
     }
 }

@@ -38,7 +38,7 @@ class KnowledgeImportServiceTest {
         index = new KnowledgeIndex(documents, vectors);
         imports =
                 new KnowledgeImportService(
-                        documents, new DocumentTextParser(), new FakeEmbedder(), index);
+                        documents, new DocumentTextParser(), () -> new FakeEmbedder(), index);
     }
 
     @Test
@@ -100,7 +100,7 @@ class KnowledgeImportServiceTest {
     void embeddingFailureLeavesNothingBehind() throws IOException {
         KnowledgeImportService broken =
                 new KnowledgeImportService(
-                        documents, new DocumentTextParser(), new BrokenEmbedder(), index);
+                        documents, new DocumentTextParser(), () -> new BrokenEmbedder(), index);
         Path file = write("坏模型.txt", "一些内容");
 
         var job = broken.start(List.of(file));
