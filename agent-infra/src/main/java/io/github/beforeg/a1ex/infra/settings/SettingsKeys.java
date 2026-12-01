@@ -18,6 +18,9 @@ public final class SettingsKeys {
     /** 知识库总开关（回答前是否检索私有知识库）。 */
     public static final String KNOWLEDGE_ENABLED = "knowledge.enabled";
 
+    /** 长期记忆总开关（提取记忆、注入画像）。 */
+    public static final String MEMORY_ENABLED = "memory.enabled";
+
     /** 默认接口地址，见 DeepSeek 文档。 */
     public static final String DEFAULT_BASE_URL = "https://api.deepseek.com";
 
@@ -26,6 +29,9 @@ public final class SettingsKeys {
 
     /** 知识库默认开启：没设置过就当开启。 */
     public static final String DEFAULT_KNOWLEDGE_ENABLED = "true";
+
+    /** 长期记忆默认开启：没设置过就当开启。 */
+    public static final String DEFAULT_MEMORY_ENABLED = "true";
 
     private SettingsKeys() {}
 }

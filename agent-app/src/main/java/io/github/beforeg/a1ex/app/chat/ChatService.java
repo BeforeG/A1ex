@@ -13,6 +13,7 @@ import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.chat.response.PartialThinking;
 import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
 import io.github.beforeg.a1ex.app.conversation.ConversationService;
+import io.github.beforeg.a1ex.app.memory.MemoryExtractionService;
 import io.github.beforeg.a1ex.app.tool.ToolApprovalService;
 import io.github.beforeg.a1ex.core.chat.MessageRole;
 import io.github.beforeg.a1ex.core.context.ContextAssembler;
@@ -80,6 +81,7 @@ public class ChatService {
     private final ToolAuditRepository audit;
     private final KnowledgeRetriever knowledgeRetriever;
     private final KnowledgeSettings knowledgeSettings;
+    private final MemoryExtractionService memoryExtraction;
     private final Map<String, ChatRun> runs = new ConcurrentHashMap<>();
 
     public ChatService(
@@ -91,7 +93,8 @@ public class ChatService {
             ToolApprovalService approvals,
             ToolAuditRepository audit,
             KnowledgeRetriever knowledgeRetriever,
-            KnowledgeSettings knowledgeSettings) {
+            KnowledgeSettings knowledgeSettings,
+            MemoryExtractionService memoryExtraction) {
         this.conversations = conversations;
         this.messages = messages;
         this.resolver = resolver;
@@ -101,6 +104,7 @@ public class ChatService {
         this.audit = audit;
         this.knowledgeRetriever = knowledgeRetriever;
         this.knowledgeSettings = knowledgeSettings;
+        this.memoryExtraction = memoryExtraction;
     }
 
     /**
@@ -207,6 +211,10 @@ public class ChatService {
                     run,
                     "done",
                     Map.of("messageId", saved.id(), "status", status, "cancelled", cancelled));
+            if ("complete".equals(status) && !content.isEmpty()) {
+                // 回答已经发完，再异步提炼长期记忆，失败不影响对话
+                memoryExtraction.extractAsync(run.userContent, content.toString());
+            }
         } catch (RuntimeException e) {
             log.warn("对话中断：{}", e.getMessage());
             if (!content.isEmpty() || !thinking.isEmpty()) {

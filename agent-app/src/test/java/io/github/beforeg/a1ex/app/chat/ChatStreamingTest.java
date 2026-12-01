@@ -8,6 +8,7 @@ import io.github.beforeg.a1ex.app.conversation.ConversationService;
 import io.github.beforeg.a1ex.app.security.LocalAccessGuard;
 import io.github.beforeg.a1ex.infra.conversation.MessageRepository;
 import io.github.beforeg.a1ex.infra.security.ApiKeyStore;
+import io.github.beforeg.a1ex.infra.settings.MemorySettings;
 import io.github.beforeg.a1ex.infra.settings.SettingsKeys;
 import io.github.beforeg.a1ex.infra.settings.SettingsRepository;
 import java.io.IOException;
@@ -52,6 +53,7 @@ class ChatStreamingTest {
     @Autowired private ConversationService conversations;
     @Autowired private MessageRepository messages;
     @Autowired private SettingsRepository settings;
+    @Autowired private MemorySettings memorySettings;
     @Autowired private ApiKeyStore apiKeyStore;
     @Autowired private ChatService chatService;
 
@@ -133,6 +135,7 @@ class ChatStreamingTest {
                 "http://127.0.0.1:" + MODEL_SERVER.getAddress().getPort());
         settings.put(SettingsKeys.MODEL_NAME, "deepseek-flash");
         apiKeyStore.write("sk-test-key");
+        memorySettings.setEnabled(false);
         CALLS.set(0);
     }
 

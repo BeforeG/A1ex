@@ -13,6 +13,7 @@ import io.github.beforeg.a1ex.infra.knowledge.KnowledgeIndex;
 import io.github.beforeg.a1ex.infra.knowledge.TextEmbedder;
 import io.github.beforeg.a1ex.infra.security.ApiKeyStore;
 import io.github.beforeg.a1ex.infra.settings.KnowledgeSettings;
+import io.github.beforeg.a1ex.infra.settings.MemorySettings;
 import io.github.beforeg.a1ex.infra.settings.SettingsKeys;
 import io.github.beforeg.a1ex.infra.settings.SettingsRepository;
 import java.io.IOException;
@@ -67,6 +68,7 @@ class KnowledgeInjectionTest {
     @Autowired private DocumentRepository documents;
     @Autowired private KnowledgeIndex knowledgeIndex;
     @Autowired private KnowledgeSettings knowledgeSettings;
+    @Autowired private MemorySettings memorySettings;
     @Autowired private DataDirectory dataDirectory;
 
     /** 用假嵌入代替 ONNX 模型：所有文本都得到同一个向量，相似度恒为 1，方便断言注入内容。 */
@@ -144,6 +146,7 @@ class KnowledgeInjectionTest {
         settings.put(SettingsKeys.MODEL_NAME, "deepseek-flash");
         apiKeyStore.write("sk-test-key");
         knowledgeSettings.setEnabled(true);
+        memorySettings.setEnabled(false);
         REQUESTS.clear();
     }
 
