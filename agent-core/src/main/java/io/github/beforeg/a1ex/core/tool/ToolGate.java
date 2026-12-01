@@ -21,19 +21,24 @@ public interface ToolGate {
     GateDecision check(A1exTool tool, Map<String, Object> arguments, String conversationId);
 
     /**
-     * 闸门结论。
+     * 闸门结论：直接放行、需要用户确认、拒绝。
      *
      * @param allowed 是否允许执行
-     * @param reason 拒绝原因，允许时为 {@code null}
+     * @param needsConfirmation 是否需要用户确认（确认通过后才执行）
+     * @param reason 拒绝原因，允许或需确认时为 {@code null}
      */
-    record GateDecision(boolean allowed, String reason) {
+    record GateDecision(boolean allowed, boolean needsConfirmation, String reason) {
 
         public static GateDecision allow() {
-            return new GateDecision(true, null);
+            return new GateDecision(true, false, null);
+        }
+
+        public static GateDecision confirm() {
+            return new GateDecision(true, true, null);
         }
 
         public static GateDecision deny(String reason) {
-            return new GateDecision(false, reason);
+            return new GateDecision(false, false, reason);
         }
     }
 }

@@ -3,15 +3,18 @@ package io.github.beforeg.a1ex.app.config;
 import io.github.beforeg.a1ex.app.chat.ChatService;
 import io.github.beforeg.a1ex.app.chat.ModelSettingsResolver;
 import io.github.beforeg.a1ex.app.conversation.ConversationService;
+import io.github.beforeg.a1ex.app.tool.ToolApprovalService;
 import io.github.beforeg.a1ex.core.model.ModelProvider;
-import io.github.beforeg.a1ex.core.tool.ToolGate;
+import io.github.beforeg.a1ex.core.tool.PermissionPolicy;
 import io.github.beforeg.a1ex.core.tool.ToolRegistry;
 import io.github.beforeg.a1ex.infra.conversation.MessageRepository;
 import io.github.beforeg.a1ex.infra.model.DeepSeekModelProvider;
 import io.github.beforeg.a1ex.infra.security.ApiKeyStore;
 import io.github.beforeg.a1ex.infra.settings.SettingsRepository;
 import io.github.beforeg.a1ex.infra.tool.CurrentTimeTool;
+import io.github.beforeg.a1ex.infra.tool.ToolAuditRepository;
 import java.util.List;
+import javax.sql.DataSource;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -37,10 +40,15 @@ public class ChatConfiguration {
         return new ToolRegistry(List.of(new CurrentTimeTool()));
     }
 
-    /** M3-1 先用「全部放行」的闸门，M3-2 换成按风险等级确认的策略。 */
+    /** 读操作直接放行，写与删除要用户确认。 */
     @Bean
-    public ToolGate toolGate() {
-        return (tool, arguments, conversationId) -> ToolGate.GateDecision.allow();
+    public PermissionPolicy permissionPolicy() {
+        return new PermissionPolicy();
+    }
+
+    @Bean
+    public ToolAuditRepository toolAuditRepository(DataSource dataSource) {
+        return new ToolAuditRepository(dataSource);
     }
 
     @Bean
@@ -49,12 +57,16 @@ public class ChatConfiguration {
             MessageRepository messageRepository,
             ModelSettingsResolver modelSettingsResolver,
             ToolRegistry toolRegistry,
-            ToolGate toolGate) {
+            PermissionPolicy permissionPolicy,
+            ToolApprovalService toolApprovalService,
+            ToolAuditRepository toolAuditRepository) {
         return new ChatService(
                 conversationService,
                 messageRepository,
                 modelSettingsResolver,
                 toolRegistry,
-                toolGate);
+                permissionPolicy,
+                toolApprovalService,
+                toolAuditRepository);
     }
 }

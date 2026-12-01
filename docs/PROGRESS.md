@@ -142,3 +142,21 @@
 - `api/chat.ts`：普通 JSON 用于会话 CRUD；发消息用 `fetch` 读 SSE（EventSource 不支持 POST），自己解析 `event:` / `data:` 行。
 - `utils/markdown.ts`：markdown-it 渲染（`html: false`）+ highlight.js 代码高亮 + DOMPurify 白名单清洗；模型输出当不可信内容处理。
 - 测试：markdown XSS 过滤 5 个、chat store 5 个。
+
+## M3 任务
+
+| 编号 | 任务 | 状态 |
+| --- | --- | --- |
+| M3-1 | 工具注册、Agent 循环、步数上限 | 已完成（PR #19） |
+| M3-2 | 权限策略、确认与恢复、审计记录 | 进行中 |
+| M3-3 | 文件工具与路径防护 | 未开始 |
+| M3-4 | 时间与网页抓取工具 | 未开始（时间工具已随 M3-1 落地） |
+| M3-5 | 工具过程与确认弹窗 | 未开始 |
+
+## M3-2 说明
+
+- `PermissionPolicy`：READ 直接放行，WRITE/DELETE 需用户确认；支持自动放行开关（无人值守场景，默认关闭）。
+- `ToolApprovalService`：Agent 循环挂起 `CompletableFuture`，前端点「允许/拒绝」调 `POST /api/tool-approvals/{requestId}`；同一 requestId 只认第一次，重复确认返回 `applied=false`，工具不会执行两次；超时 5 分钟按拒绝处理；停止生成时把该会话的等待确认全部按拒绝处理。
+- `tool_audit` 落库：`pending` → `allowed` / `rejected`，含参数与结果。
+- 测试：`PermissionPolicy` 3 个、`ToolApprovalService` 5 个、确认流程端到端 2 个（确认后执行一次且重复确认不再执行；拒绝则不执行）。
+- 已知限制：工具往返的中间消息（assistant 的 tool_calls 与 tool 结果）目前只进内存上下文与审计表，还没写回 `message` 表；下次对话时历史里看不到工具细节。计划在 M3-3/M3-5 一并补上（需要给 `ChatMessage` 加 `toolCallId` 字段）。
