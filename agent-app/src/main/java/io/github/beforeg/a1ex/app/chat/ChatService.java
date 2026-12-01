@@ -1,8 +1,11 @@
 package io.github.beforeg.a1ex.app.chat;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.data.message.SystemMessage;
+import dev.langchain4j.data.message.ToolExecutionResultMessage;
 import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.chat.StreamingChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
@@ -13,11 +16,16 @@ import io.github.beforeg.a1ex.app.conversation.ConversationService;
 import io.github.beforeg.a1ex.core.chat.MessageRole;
 import io.github.beforeg.a1ex.core.context.ContextAssembler;
 import io.github.beforeg.a1ex.core.context.HistorySummarizer;
+import io.github.beforeg.a1ex.core.model.ModelSettings;
+import io.github.beforeg.a1ex.core.tool.A1exTool;
+import io.github.beforeg.a1ex.core.tool.ToolGate;
+import io.github.beforeg.a1ex.core.tool.ToolRegistry;
 import io.github.beforeg.a1ex.infra.conversation.MessageRepository;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -30,40 +38,50 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /**
- * 流式对话。
+ * 流式对话与 Agent 循环。
  *
- * <p>一次对话的生命周期：保存用户消息 → 组装历史 → 流式调用模型（把思考与正文增量推给前端）→ 保存助手消息 → 发 {@code
- * done}。中途用户点停止、前端断连或出错，都会把已生成的部分保存下来并标记为 {@code partial}。
+ * <p>一次回答的生命周期：保存用户消息 → 组装上下文（带工具定义）→ 流式调用模型 → 若模型要调用工具，先过 {@link ToolGate}，执行后把结果放回上下文再问一轮 →
+ * 直到模型不再要工具或到达步数上限 → 保存助手消息 → 发 {@code done}。
  *
- * <p>限流重试只在这种情况下做：模型在吐出第一个 token 之前就失败了（429/5xx）。已经流出去的内容不重试，否则前端会 看到重复文字。
+ * <p>限流重试只在这种情况下做：某一轮在吐出第一个 token 之前就失败了（429/5xx）；已经流出去的内容不重试。
  */
 @Service
 public class ChatService {
 
     private static final Logger log = LoggerFactory.getLogger(ChatService.class);
 
-    /** 上下文里最多带多少条历史消息（更精细的裁剪在 M2-4）。 */
-    /** 历史超过这么多条才生成摘要，避免每次请求都多花一次模型调用。 */
+    /** 一轮对话最多调用模型多少次（含工具往返）。 */
+    static final int MAX_STEPS = 15;
+
+    /** 历史超过这么多条才生成摘要。 */
     private static final int SUMMARY_THRESHOLD = 30;
 
-    /** 首次响应最多等多久。 */
+    /** 单次响应最多等多久。 */
     private static final long RESPONSE_TIMEOUT_MINUTES = 5;
 
-    /** 最多尝试次数（含第一次）。 */
+    /** 单轮最多尝试次数。 */
     private static final int MAX_ATTEMPTS = 3;
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final ConversationService conversations;
     private final MessageRepository messages;
     private final ModelSettingsResolver resolver;
+    private final ToolRegistry tools;
+    private final ToolGate toolGate;
     private final Map<String, ChatRun> runs = new ConcurrentHashMap<>();
 
     public ChatService(
             ConversationService conversations,
             MessageRepository messages,
-            ModelSettingsResolver resolver) {
+            ModelSettingsResolver resolver,
+            ToolRegistry tools,
+            ToolGate toolGate) {
         this.conversations = conversations;
         this.messages = messages;
         this.resolver = resolver;
+        this.tools = tools;
+        this.toolGate = toolGate;
     }
 
     /**
@@ -92,11 +110,7 @@ public class ChatService {
         return emitter;
     }
 
-    /**
-     * 停止某个会话正在进行的回答。
-     *
-     * @return 有正在进行的回答并已请求停止时返回 {@code true}
-     */
+    /** 停止某个会话正在进行的回答。 */
     public boolean stop(String conversationId) {
         ChatRun run = runs.get(conversationId);
         if (run == null) {
@@ -114,95 +128,49 @@ public class ChatService {
     private void run(ChatRun run) {
         StringBuilder content = new StringBuilder();
         StringBuilder thinking = new StringBuilder();
-        AtomicBoolean produced = new AtomicBoolean(false);
+        String status = "complete";
         try {
-            var settings = resolver.settings();
+            ModelSettings settings = resolver.settings();
             StreamingChatModel model = resolver.provider().streamingChatModel(settings);
             List<io.github.beforeg.a1ex.core.chat.ChatMessage> history =
                     messages.listByConversation(run.conversationId);
-            // 给模型回复留 1/4 的窗口；历史很长时才生成摘要（每次请求都摘要太贵）
-            int contextBudget =
-                    Math.max(500, (int) (resolver.capabilities().contextWindowTokens() * 0.75));
-            HistorySummarizer summarizer =
-                    history.size() > SUMMARY_THRESHOLD
-                            ? new ModelHistorySummarizer(resolver.provider().chatModel(settings))
-                            : null;
-            List<io.github.beforeg.a1ex.core.chat.ChatMessage> context =
-                    new ContextAssembler(contextBudget).assemble(history, summarizer);
-            ChatRequest request = ChatRequest.builder().messages(toLangChain4j(context)).build();
+            List<ChatMessage> context =
+                    new ArrayList<>(toLangChain4j(assembleContext(settings, history)));
 
             Throwable failure = null;
-            for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-                CountDownLatch finished = new CountDownLatch(1);
-                AtomicReference<Throwable> error = new AtomicReference<>();
-                try {
-                    model.chat(
-                            request,
-                            new StreamingChatResponseHandler() {
-                                @Override
-                                public void onPartialThinking(PartialThinking partialThinking) {
-                                    if (run.cancelled()) {
-                                        return;
-                                    }
-                                    thinking.append(partialThinking.text());
-                                    send(run, "thinking", Map.of("text", partialThinking.text()));
-                                }
-
-                                @Override
-                                public void onPartialResponse(String partialResponse) {
-                                    if (run.cancelled()) {
-                                        return;
-                                    }
-                                    produced.set(true);
-                                    content.append(partialResponse);
-                                    send(run, "token", Map.of("text", partialResponse));
-                                }
-
-                                @Override
-                                public void onCompleteResponse(ChatResponse completeResponse) {
-                                    finished.countDown();
-                                }
-
-                                @Override
-                                public void onError(Throwable throwable) {
-                                    error.set(throwable);
-                                    finished.countDown();
-                                }
-                            });
-                } catch (RuntimeException syncError) {
-                    // 429/401 这类错误会在这里同步抛出，而不是走 onError
-                    error.set(syncError);
-                    finished.countDown();
-                }
-
-                if (!finished.await(RESPONSE_TIMEOUT_MINUTES, TimeUnit.MINUTES)) {
-                    failure = new IllegalStateException("模型长时间没有响应");
+            for (int step = 1; step <= MAX_STEPS; step++) {
+                TurnResult turn = streamTurn(run, model, context);
+                if (turn.error() != null) {
+                    failure = turn.error();
                     break;
                 }
-                Throwable error1 = error.get();
-                if (error1 == null) {
+                content.append(turn.content());
+                thinking.append(turn.thinking());
+                context.add(
+                        AiMessage.builder()
+                                .text(turn.content())
+                                .thinking(turn.thinking())
+                                .toolExecutionRequests(turn.toolRequests())
+                                .build());
+                if (turn.toolRequests().isEmpty()) {
                     failure = null;
                     break;
                 }
-                failure = error1;
+                if (step == MAX_STEPS) {
+                    failure = new IllegalStateException("达到步数上限（" + MAX_STEPS + " 步），已停止");
+                    break;
+                }
+                for (ToolExecutionRequest request : turn.toolRequests()) {
+                    ToolExecutionResultMessage result = executeTool(run, request);
+                    context.add(result);
+                }
                 if (run.cancelled()) {
                     break;
                 }
-                log.warn(
-                        "模型调用失败（第 {} 次）：{} {}",
-                        attempt,
-                        error1.getClass().getName(),
-                        error1.getMessage());
-                if (produced.get() || !isRetryable(error1) || attempt == MAX_ATTEMPTS) {
-                    break;
-                }
-                long backoffMillis = 500L * attempt;
-                log.warn("模型调用失败，{} 毫秒后重试（第 {} 次）：{}", backoffMillis, attempt, error1.getMessage());
-                Thread.sleep(backoffMillis);
             }
 
             boolean cancelled = run.cancelled();
-            String status = cancelled ? "partial" : failure == null ? "complete" : "partial";
+            status = cancelled || failure != null ? "partial" : "complete";
             var saved =
                     messages.append(
                             run.conversationId,
@@ -212,22 +180,13 @@ public class ChatService {
                             null,
                             status);
             if (failure != null) {
-                send(
-                        run,
-                        "error",
-                        Map.of("message", describe(failure), "retryable", isRetryable(failure)));
+                send(run, "error", Map.of("message", describe(failure), "retryable", false));
             }
             send(
                     run,
                     "done",
-                    Map.of(
-                            "messageId", saved.id(),
-                            "status", status,
-                            "cancelled", cancelled));
-        } catch (RuntimeException | InterruptedException e) {
-            if (e instanceof InterruptedException) {
-                Thread.currentThread().interrupt();
-            }
+                    Map.of("messageId", saved.id(), "status", status, "cancelled", cancelled));
+        } catch (RuntimeException e) {
             log.warn("对话中断：{}", e.getMessage());
             if (!content.isEmpty() || !thinking.isEmpty()) {
                 messages.append(
@@ -242,6 +201,196 @@ public class ChatService {
         } finally {
             run.finish();
             runs.remove(run.conversationId, run);
+        }
+    }
+
+    private List<io.github.beforeg.a1ex.core.chat.ChatMessage> assembleContext(
+            ModelSettings settings, List<io.github.beforeg.a1ex.core.chat.ChatMessage> history) {
+        int contextBudget =
+                Math.max(500, (int) (resolver.capabilities().contextWindowTokens() * 0.75));
+        HistorySummarizer summarizer =
+                history.size() > SUMMARY_THRESHOLD
+                        ? new ModelHistorySummarizer(resolver.provider().chatModel(settings))
+                        : null;
+        return new ContextAssembler(contextBudget).assemble(history, summarizer);
+    }
+
+    /** 一轮模型调用，内部处理限流重试。 */
+    private TurnResult streamTurn(
+            ChatRun run, StreamingChatModel model, List<ChatMessage> context) {
+        StringBuilder content = new StringBuilder();
+        StringBuilder thinking = new StringBuilder();
+        for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+            content.setLength(0);
+            thinking.setLength(0);
+            AtomicBoolean produced = new AtomicBoolean(false);
+            AtomicReference<ChatResponse> response = new AtomicReference<>();
+            AtomicReference<Throwable> error = new AtomicReference<>();
+            CountDownLatch finished = new CountDownLatch(1);
+
+            ChatRequest.Builder builder = ChatRequest.builder().messages(List.copyOf(context));
+            if (!tools.isEmpty()) {
+                builder.toolSpecifications(tools.specifications());
+            }
+            try {
+                model.chat(
+                        builder.build(),
+                        new StreamingChatResponseHandler() {
+                            @Override
+                            public void onPartialThinking(PartialThinking partialThinking) {
+                                if (run.cancelled()) {
+                                    return;
+                                }
+                                thinking.append(partialThinking.text());
+                                send(run, "thinking", Map.of("text", partialThinking.text()));
+                            }
+
+                            @Override
+                            public void onPartialResponse(String partialResponse) {
+                                if (run.cancelled()) {
+                                    return;
+                                }
+                                produced.set(true);
+                                content.append(partialResponse);
+                                send(run, "token", Map.of("text", partialResponse));
+                            }
+
+                            @Override
+                            public void onCompleteResponse(ChatResponse completeResponse) {
+                                response.set(completeResponse);
+                                finished.countDown();
+                            }
+
+                            @Override
+                            public void onError(Throwable throwable) {
+                                error.set(throwable);
+                                finished.countDown();
+                            }
+                        });
+            } catch (RuntimeException syncError) {
+                error.set(syncError);
+                finished.countDown();
+            }
+
+            boolean completed;
+            try {
+                completed = finished.await(RESPONSE_TIMEOUT_MINUTES, TimeUnit.MINUTES);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return TurnResult.failure(new IllegalStateException("对话被中断"));
+            }
+            if (!completed) {
+                return TurnResult.failure(new IllegalStateException("模型长时间没有响应"));
+            }
+            Throwable thrown = error.get();
+            if (thrown == null) {
+                List<ToolExecutionRequest> toolRequests =
+                        response.get() == null
+                                ? List.of()
+                                : response.get().aiMessage().toolExecutionRequests();
+                return new TurnResult(content.toString(), thinking.toString(), toolRequests, null);
+            }
+            if (run.cancelled()
+                    || produced.get()
+                    || !isRetryable(thrown)
+                    || attempt == MAX_ATTEMPTS) {
+                return TurnResult.failure(thrown);
+            }
+            long backoffMillis = 500L * attempt;
+            log.warn("模型调用失败，{} 毫秒后重试（第 {} 次）：{}", backoffMillis, attempt, thrown.getMessage());
+            try {
+                Thread.sleep(backoffMillis);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return TurnResult.failure(new IllegalStateException("对话被中断"));
+            }
+        }
+        return TurnResult.failure(new IllegalStateException("模型调用失败"));
+    }
+
+    /** 执行一个工具调用，返回要放回上下文的结果消息。 */
+    private ToolExecutionResultMessage executeTool(ChatRun run, ToolExecutionRequest request) {
+        send(
+                run,
+                "tool_request",
+                Map.of(
+                        "id",
+                        request.id(),
+                        "name",
+                        request.name(),
+                        "arguments",
+                        request.arguments()));
+        A1exTool tool = tools.find(request.name()).orElse(null);
+        if (tool == null) {
+            String message = "没有这个工具：" + request.name();
+            send(
+                    run,
+                    "tool_result",
+                    Map.of(
+                            "id",
+                            request.id(),
+                            "name",
+                            request.name(),
+                            "content",
+                            message,
+                            "error",
+                            true));
+            return ToolExecutionResultMessage.from(request, message);
+        }
+        Map<String, Object> arguments = parseArguments(request.arguments());
+        ToolGate.GateDecision decision = toolGate.check(tool, arguments, run.conversationId);
+        if (!decision.allowed()) {
+            String message = "工具调用被拒绝：" + decision.reason();
+            send(
+                    run,
+                    "tool_result",
+                    Map.of(
+                            "id",
+                            request.id(),
+                            "name",
+                            request.name(),
+                            "content",
+                            message,
+                            "error",
+                            true));
+            return ToolExecutionResultMessage.from(request, message);
+        }
+        String result;
+        boolean error = false;
+        try {
+            result = tool.execute(arguments);
+        } catch (io.github.beforeg.a1ex.core.tool.ToolException e) {
+            result = "工具执行失败：" + e.getMessage();
+            error = true;
+        } catch (RuntimeException e) {
+            log.warn("工具 {} 执行异常：{}", tool.name(), e.getMessage());
+            result = "工具执行异常：" + e.getMessage();
+            error = true;
+        }
+        send(
+                run,
+                "tool_result",
+                Map.of(
+                        "id",
+                        request.id(),
+                        "name",
+                        request.name(),
+                        "content",
+                        result,
+                        "error",
+                        error));
+        return ToolExecutionResultMessage.from(request, result);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> parseArguments(String arguments) {
+        if (arguments == null || arguments.isBlank()) {
+            return Map.of();
+        }
+        try {
+            return MAPPER.readValue(arguments, Map.class);
+        } catch (IOException e) {
+            return Map.of();
         }
     }
 
@@ -261,10 +410,7 @@ public class ChatService {
                                                         ? ""
                                                         : message.thinking())
                                         .build());
-                case TOOL -> {
-                    // 工具结果在 M3 接入，这里先当普通文本带回去
-                    messages.add(UserMessage.from("[工具结果] " + message.content()));
-                }
+                case TOOL -> messages.add(UserMessage.from("[工具结果] " + message.content()));
             }
         }
         return messages;
@@ -272,8 +418,7 @@ public class ChatService {
 
     private static boolean isRetryable(Throwable error) {
         // LangChain4j 把常见 HTTP 错误映射成专门的异常（429 → RateLimitException，5xx →
-        // InternalServerException），
-        // 这些异常的消息里只有响应体、没有状态码，所以按类型判断
+        // InternalServerException），这些异常的消息里只有响应体、没有状态码，所以按类型判断
         if (error instanceof dev.langchain4j.exception.RateLimitException
                 || error instanceof dev.langchain4j.exception.InternalServerException) {
             return true;
@@ -304,8 +449,19 @@ public class ChatService {
         try {
             run.emitter.send(SseEmitter.event().name(event).data(data, MediaType.APPLICATION_JSON));
         } catch (IOException | IllegalStateException e) {
-            // 前端断连：停止生成并让部分内容落库
             run.cancel();
+        }
+    }
+
+    /** 一轮模型调用的结果。 */
+    private record TurnResult(
+            String content,
+            String thinking,
+            List<ToolExecutionRequest> toolRequests,
+            Throwable error) {
+
+        static TurnResult failure(Throwable error) {
+            return new TurnResult("", "", List.of(), error);
         }
     }
 
@@ -314,6 +470,7 @@ public class ChatService {
         private final String conversationId;
         private final SseEmitter emitter;
         private final AtomicBoolean cancelled = new AtomicBoolean(false);
+        private final CompletableFuture<Void> finished = new CompletableFuture<>();
 
         private ChatRun(String conversationId, SseEmitter emitter) {
             this.conversationId = conversationId;
@@ -333,6 +490,8 @@ public class ChatService {
                 emitter.complete();
             } catch (RuntimeException ignored) {
                 // 已经完成或断连
+            } finally {
+                finished.complete(null);
             }
         }
     }
