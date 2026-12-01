@@ -38,7 +38,8 @@ docs/         架构、进度、前端导读、用户手册
 | 覆盖率报告 | `./mvnw -pl agent-core verify`（报告在 `agent-core/target/site/jacoco/`） |
 | 运行应用 | `./mvnw -pl agent-app spring-boot:run` |
 | 前端开发服务器 | `cd web && npm run dev` |
-| 前端检查与测试 | `cd web && npm run lint && npm run test` |
+| 前端检查与测试 | `cd web && npm run lint && npm run test:unit` |
+| 密钥扫描 | `bash scripts/secret-scan.sh`（规则在 `scripts/secret-patterns.txt`） |
 
 ### 环境注意
 

@@ -1,5 +1,7 @@
 # A1ex
 
+[![CI](https://github.com/BeforeG/A1ex/actions/workflows/ci.yml/badge.svg)](https://github.com/BeforeG/A1ex/actions/workflows/ci.yml)
+
 A1ex 是一个单用户、本地运行、开源的个人智能体：Spring Boot 后端 + Vue 网页，用户填自己的 API Key 即可对话、调用工具、检索私有知识库、使用长期记忆、执行计划与定时任务。
 
 - 数据全部留在本机；只有发给云端模型的对话、知识库片段和图片会离开本机（首次启动会明确告知）。

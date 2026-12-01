@@ -24,7 +24,7 @@
 | M0-1 | 克隆现有仓库并补充 README、`.gitattributes`、`.gitignore`、`AGENTS.md`、进度文件 | 已完成 |
 | M0-2 | Maven 多模块、Wrapper、BOM、Spotless | 已完成 |
 | M0-3 | Vue 工程、ESLint、Vitest，接入 Maven 打包 | 已完成 |
-| M0-4 | `ci.yml` | 未开始 |
+| M0-4 | `ci.yml` | 已完成（待 GitHub 实跑验证） |
 
 ## 已完成
 
@@ -36,7 +36,15 @@
 
 ## 进行中
 
-- **M0-4**：`.github/workflows/ci.yml`（Windows 上跑格式、前后端测试、覆盖率、构建、密钥扫描），以及 `dependabot.yml`。
+- **M0 已全部完成，等待作者验收**（验收后再打标签 `v0.0.1`）。
+
+## M0-4 说明
+
+- `.github/workflows/ci.yml`：`windows-latest` 上 `actions/checkout` → `setup-java 21 (temurin, maven 缓存)` → npm 缓存 → `./mvnw -B verify`（格式检查、后端测试、覆盖率门禁、前端 install/lint/build/Vitest、打 jar）→ `scripts/secret-scan.sh` → 上传 jar 与 JaCoCo 报告。
+- `.github/dependabot.yml`：每周检查 Maven（`/`）、npm（`/web`）、GitHub Actions。
+- 已用 `actionlint 1.7.7` 校验 `ci.yml`，无告警；`./mvnw -B verify` 与 `scripts/secret-scan.sh` 已在本机 Windows 上跑通（含密钥扫描的正向/反向用例）。
+- **尚未在 GitHub Actions 上真实跑过**：本机没有可用的推送凭据（`gh` 未登录、SSH 公钥未被接受），PR 与 CI 结果需要作者推送后确认。
+- `release.yml`（打 `v*` 标签发布）与 `live.yml`（真实接口冒烟）按计划在后面的里程碑再加：前者要等 M4-5 的 `jpackage` 打包，后者要等 M2 的模型接入与仓库 Secret。
 
 ## 踩过的坑（重要，避免重复）
 
