@@ -42,8 +42,8 @@
 
 | 编号 | 任务 | 状态 |
 | --- | --- | --- |
-| M1-1 | 目录解析、`bootstrap.json`、更换与复制数据目录 | 已完成 |
-| M1-2 | SQLite、Flyway 初始表 | 未开始 |
+| M1-1 | 目录解析、`bootstrap.json`、更换与复制数据目录 | 已完成（PR #10 已合并） |
+| M1-2 | SQLite、Flyway 初始表 | 进行中 |
 | M1-3 | 本地访问安全（令牌、Host/Origin 校验） | 未开始 |
 | M1-4 | 首次启动向导与设置页 | 未开始 |
 
@@ -57,6 +57,15 @@
 - 测试共 34 个：`agent-infra` 29 个（含中文与空格路径、无权限、非法 JSON、复制校验、三种拒绝场景、大小写不同的嵌套目录）+ `agent-app` 5 个（含 3 个启动装配的优先级用例）。
 - 踩坑（CI 才暴露）：嵌套目录判断原先对已存在目录取 `toRealPath()`、对新目录用普通绝对路径，GitHub Actions 的 Windows Runner 上两者大小写/联接解析不一致，`startsWith` 漏判导致测试失败。已改为大小写无关的路径前缀比较，并补「大小写不同的同一目录」与「上级目录」两个回归测试。
 - 踩坑：`HealthEndpointTest` 一开始会污染真实的 `%USERPROFILE%\.a1ex`，已改为 `@DynamicPropertySource` 指向临时配置目录。
+
+## M1-2 说明
+
+- `agent-infra` 新增 `infra.db`：`SqliteUrls`（连接串带 `foreign_keys=on`、`journal_mode=WAL`、`busy_timeout=5000`、`synchronous=normal`）、`DatabaseMigrator`（Flyway，可重复调用，返回本次执行脚本数）、`resources/db/migration/V1__init.sql`。
+- `V1__init.sql` 建 11 张业务表：`conversation`、`message`（含 `thinking` 与 `tool_calls` JSON）、`tool_audit`、`document`、`chunk`（`embedding` BLOB）、`memory`、`scheduled_task`、`task_run`、`notification`、`setting`、`usage_record`；主键 TEXT（UUID），时间 ISO-8601 字符串，布尔 INTEGER，带外键与必要索引。
+- `agent-app` 新增 `DatabaseConfiguration`：HikariCP（`agent.db`，池 4）→ Flyway 迁移 → `JdbcClient`；`JdbcClient` Bean 依赖迁移完成，别处拿到的库一定是建好表的。
+- 依赖：`sqlite-jdbc` 与 `flyway-core` 由 Spring Boot BOM 管版本（Boot 4.2.0 的 Flyway 是 12.11.0）。Flyway 13/12 没有独立的 SQLite 模块，SQLite 支持在 `flyway-core` 里。
+- 测试：`agent-infra` 34 个（新增 5 个迁移测试：建表、幂等、重连后数据仍在、URL 参数、外键真的生效），`agent-app` 8 个（新增 3 个：空目录自动建库建表、重启后数据保留、外键在应用连接上生效）。
+- 踩坑：WAL 模式下临时目录里的 `agent.db-wal` 在上下文关闭后可能仍被占用，测试清理改成「尽力而为」，否则清理异常会把测试判失败。
 
 ## M0-4 说明
 

@@ -57,9 +57,14 @@ class HealthEndpointTest {
         if (base == null || !Files.isDirectory(base)) {
             return;
         }
+        // 尽力而为：SQLite 的 -wal/-shm 可能还没被释放，删不掉就留给系统临时目录清理
         try (Stream<Path> walk = Files.walk(base)) {
             for (Path path : walk.sorted(Comparator.reverseOrder()).toList()) {
-                Files.deleteIfExists(path);
+                try {
+                    Files.deleteIfExists(path);
+                } catch (IOException ignored) {
+                    // 文件仍被占用，忽略
+                }
             }
         }
     }
