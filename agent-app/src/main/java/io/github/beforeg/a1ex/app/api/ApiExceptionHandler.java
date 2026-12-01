@@ -1,6 +1,7 @@
 package io.github.beforeg.a1ex.app.api;
 
 import io.github.beforeg.a1ex.infra.config.DataDirectoryException;
+import io.github.beforeg.a1ex.infra.knowledge.KnowledgeException;
 import java.io.UncheckedIOException;
 import java.util.Map;
 import org.slf4j.Logger;
@@ -19,6 +20,7 @@ public class ApiExceptionHandler {
     @ExceptionHandler({
         IllegalArgumentException.class,
         DataDirectoryException.class,
+        KnowledgeException.class,
         UncheckedIOException.class
     })
     @ResponseStatus(HttpStatus.BAD_REQUEST)

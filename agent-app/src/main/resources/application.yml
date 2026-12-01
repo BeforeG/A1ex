@@ -6,6 +6,11 @@ server:
 spring:
   application:
     name: a1ex
+  servlet:
+    multipart:
+      # 知识库导入：单文件上限与整批上限
+      max-file-size: 50MB
+      max-request-size: 200MB
 
 a1ex:
   version: ${project.version}
