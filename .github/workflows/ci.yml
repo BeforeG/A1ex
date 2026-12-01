@@ -39,9 +39,10 @@ jobs:
 
       # 一条命令覆盖：Spotless 格式检查、后端编译与测试、agent-core 覆盖率门禁、
       # 前端 npm install / lint / build / Vitest、Spring Boot 打包
+      # 用 bash 显式调用 mvnw，避免 Windows 检出后文件缺少可执行位
       - name: 构建与测试
         shell: bash
-        run: ./mvnw -B verify
+        run: bash mvnw -B verify
 
       - name: 密钥扫描
         shell: bash
