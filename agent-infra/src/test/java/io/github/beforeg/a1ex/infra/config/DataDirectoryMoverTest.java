@@ -91,6 +91,31 @@ class DataDirectoryMoverTest {
     }
 
     @Test
+    @DisplayName("大小写不同的同一目录也要拒绝（Windows 上最容易被漏判的情况）")
+    void rejectsNestedDirectoryWithDifferentCase(@TempDir Path tempDir) throws Exception {
+        BootstrapConfigStore bootstrap = new BootstrapConfigStore(tempDir.resolve(".a1ex"));
+        DataDirectory current = seededDataDirectory(tempDir.resolve("Data"));
+        Path differentlyCased = tempDir.resolve("DATA").resolve("deeper");
+        DataDirectory nested = DataDirectory.of(differentlyCased);
+
+        assertThatThrownBy(() -> new DataDirectoryMover(bootstrap).switchTo(current, nested))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("上级或下级");
+    }
+
+    @Test
+    @DisplayName("上级目录同样拒绝：不能把数据搬进自己所在的目录")
+    void rejectsParentDirectory(@TempDir Path tempDir) throws Exception {
+        BootstrapConfigStore bootstrap = new BootstrapConfigStore(tempDir.resolve(".a1ex"));
+        DataDirectory current = seededDataDirectory(tempDir.resolve("父级").resolve("数据"));
+        DataDirectory parent = DataDirectory.of(current.root().getParent());
+
+        assertThatThrownBy(() -> new DataDirectoryMover(bootstrap).switchTo(current, parent))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("上级或下级");
+    }
+
+    @Test
     @DisplayName("目标目录已有 agent.db 时拒绝，避免覆盖")
     void rejectsTargetWithExistingDatabase(@TempDir Path tempDir) throws Exception {
         BootstrapConfigStore bootstrap = new BootstrapConfigStore(tempDir.resolve(".a1ex"));

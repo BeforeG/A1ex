@@ -1,5 +1,6 @@
 package io.github.beforeg.a1ex.infra.config;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -10,6 +11,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.stream.Stream;
 
@@ -38,13 +40,13 @@ public final class DataDirectoryMover {
     public DataDirectoryMoveResult switchTo(DataDirectory current, DataDirectory target) {
         Objects.requireNonNull(current, "current");
         Objects.requireNonNull(target, "target");
-        Path from = real(current.root());
-        Path to = real(target.root());
+        Path from = current.root();
+        Path to = target.root();
 
-        if (from.equals(to)) {
+        if (isSamePath(from, to)) {
             throw new IllegalArgumentException("新数据目录与当前目录相同：" + current.root());
         }
-        if (to.startsWith(from) || from.startsWith(to)) {
+        if (isAncestor(from, to) || isAncestor(to, from)) {
             throw new IllegalArgumentException(
                     "新数据目录不能是当前目录的上级或下级：" + current.root() + " -> " + target.root());
         }
@@ -139,14 +141,41 @@ public final class DataDirectoryMover {
         return HexFormat.of().formatHex(digest.digest());
     }
 
-    /** 目录存在时取真实路径（解开符号链接与目录联接），不存在时用规范化绝对路径。 */
-    private static Path real(Path path) {
+    /**
+     * 判断两个路径是否指向同一个目录。
+     *
+     * <p>先做规范化路径的比较（Windows 下大小写无关），两边都存在时再用 {@link Files#isSameFile} 兜住符号链接与 目录联接。
+     */
+    private static boolean isSamePath(Path left, Path right) {
+        if (comparable(left).equals(comparable(right))) {
+            return true;
+        }
         try {
-            return Files.exists(path) ? path.toRealPath() : path.toAbsolutePath().normalize();
+            return Files.exists(left) && Files.exists(right) && Files.isSameFile(left, right);
         } catch (IOException e) {
-            return path.toAbsolutePath().normalize();
+            return false;
         }
     }
+
+    /**
+     * 判断 {@code ancestor} 是否是 {@code descendant} 的上级目录。
+     *
+     * <p>只做路径前缀比较，不调用 {@code toRealPath()}：目标目录通常还不存在，而对已存在的目录取真实路径会因大小写、 目录联接、8.3
+     * 短名与输入路径不一致，导致漏判（GitHub Actions 的 Windows Runner 上就踩到了）。
+     */
+    private static boolean isAncestor(Path ancestor, Path descendant) {
+        String ancestorText = comparable(ancestor);
+        String descendantText = comparable(descendant);
+        return ancestorText.equals(descendantText) || descendantText.startsWith(ancestorText + "/");
+    }
+
+    /** 统一成「正斜杠 + 规范化」的字符串，Windows 下再转小写，便于比较。 */
+    private static String comparable(Path path) {
+        String text = path.toAbsolutePath().normalize().toString().replace('\\', '/');
+        return IS_WINDOWS ? text.toLowerCase(Locale.ROOT) : text;
+    }
+
+    private static final boolean IS_WINDOWS = File.separatorChar == '\\';
 
     /**
      * 更换数据目录的结果。

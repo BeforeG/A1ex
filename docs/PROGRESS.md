@@ -54,7 +54,8 @@
 - 路径被文件占用、父级不是目录、无权限：启动直接失败，错误信息带路径与原因。
 - 云同步目录（OneDrive、Dropbox、Google Drive、iCloud、坚果云、百度网盘、微云）只记 WARN，不阻止启动。
 - 更换目录：先复制 → 逐文件比对大小与 SHA-256 → 成功后原子改写 `bootstrap.json`；旧目录数据保留。相同目录、互为上下级、目标已存在 `agent.db` 三种情况直接拒绝。
-- 测试共 32 个：`agent-infra` 27 个（含中文与空格路径、无权限、非法 JSON、复制校验）+ `agent-app` 5 个（含 3 个启动装配的优先级用例）。
+- 测试共 34 个：`agent-infra` 29 个（含中文与空格路径、无权限、非法 JSON、复制校验、三种拒绝场景、大小写不同的嵌套目录）+ `agent-app` 5 个（含 3 个启动装配的优先级用例）。
+- 踩坑（CI 才暴露）：嵌套目录判断原先对已存在目录取 `toRealPath()`、对新目录用普通绝对路径，GitHub Actions 的 Windows Runner 上两者大小写/联接解析不一致，`startsWith` 漏判导致测试失败。已改为大小写无关的路径前缀比较，并补「大小写不同的同一目录」与「上级目录」两个回归测试。
 - 踩坑：`HealthEndpointTest` 一开始会污染真实的 `%USERPROFILE%\.a1ex`，已改为 `@DynamicPropertySource` 指向临时配置目录。
 
 ## M0-4 说明
