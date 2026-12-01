@@ -1,0 +1,25 @@
+package io.github.beforeg.a1ex.infra.settings;
+
+/** 配置项的 key 与默认值。改 key 要同时处理老数据的迁移。 */
+public final class SettingsKeys {
+
+    /** 模型接口地址。 */
+    public static final String MODEL_BASE_URL = "model.baseUrl";
+
+    /** 模型名。 */
+    public static final String MODEL_NAME = "model.name";
+
+    /** 工作区列表（JSON 数组）。 */
+    public static final String WORKSPACES = "workspace.list";
+
+    /** 首次启动向导是否已完成。 */
+    public static final String WIZARD_COMPLETED = "wizard.completed";
+
+    /** 默认接口地址，见 DeepSeek 文档。 */
+    public static final String DEFAULT_BASE_URL = "https://api.deepseek.com";
+
+    /** 默认模型名。 */
+    public static final String DEFAULT_MODEL_NAME = "deepseek-flash";
+
+    private SettingsKeys() {}
+}

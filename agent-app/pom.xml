@@ -37,6 +37,11 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-jdbc</artifactId>
     </dependency>
+    <!-- 把 java.util.logging（Flyway 等）接到 SLF4J，统一由 logback 管输出 -->
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>jul-to-slf4j</artifactId>
+    </dependency>
 
     <dependency>
       <groupId>org.springframework.boot</groupId>
