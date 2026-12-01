@@ -104,6 +104,7 @@
 | JDK | 21（LTS） | 本机 `21.0.12.1` |
 | Spring Boot | 4.2.0 | Maven Central `spring-boot-dependencies` 最新稳定版（4.3.x 未发布） |
 | LangChain4j | 1.24.1（`langchain4j-bom`） | Maven Central 最新；与计划基线一致 |
+| Apache Tika | 3.4.0 | Maven Central 最新稳定版（4.0.0 还是 alpha） |
 | Maven | 3.10.2 | Maven Central 最新稳定版 |
 | Node.js | 26.x LTS | nodejs.org `index.json` 最新 LTS（Lithium），M0-3 由 `frontend-maven-plugin` 下载 |
 | spotless-maven-plugin | 3.12.0 | Maven Central 最新 |
@@ -182,3 +183,24 @@
 - 前端：`api/chat.ts` 增加 `tool_request` / `approval_required` / `tool_result` 三类事件和 `approveTool()`；`stores/chat.ts` 记录工具步骤（执行中/等待确认/已完成/失败/已拒绝）与 `pendingApproval`；`ChatView.vue` 在流式回答里显示工具调用卡片，需要确认时弹窗展示「目标文件 + 操作类型 + 红绿逐行差异」，允许/拒绝调 `POST /api/tool-approvals/{requestId}`。
 - 测试：后端 `LineDiff` 4、服务预览 6、工具预览 1、确认流程断言 `preview` 1；前端 store 3、`ChatView` 弹窗 2。
 - 已知限制：工具往返的中间消息与工具步骤仍未落库，历史对话里看不到工具过程；计划与 M6-2「重启后不重复执行已完成的写操作」一起补（需要给 `ChatMessage` 加 `toolCallId` 并在组装上下文时重建 `AiMessage` 的 tool_calls 与工具结果消息）。
+
+## M4 任务
+
+| 编号 | 任务 | 状态 |
+| --- | --- | --- |
+| M4-1 | 导入、解析、切块、去重、进度 | 已完成（PR #24） |
+| M4-2 | 本地嵌入、向量落库、启动载入 | 未开始 |
+| M4-3 | 检索、注入、来源引用 | 未开始 |
+| M4-4 | 知识库页面与开关 | 未开始 |
+| M4-5 | 发布流程与 Windows 打包，界面提供「退出应用」 | 未开始 |
+
+## M4-1 说明
+
+- 依赖：新增 Apache Tika 3.4.0（`tika-core` + `tika-parsers-standard-package`），版本写在根 `pom.xml` 的 `tika.version`。
+- 解析：`DocumentTextParser` 按扩展名决定格式（txt/md/pdf/docx），用 Tika 抽纯文本；单文件上限 50 MB；解析失败、没有文字、文件太大都给可读错误。Markdown 标题取第一个标题，其它用文件名。
+- 切块：`TextChunker` 每块不超过 400 字，先按空行分段再合并；超长段落按句号/问号/叹号断句，单句仍超长才硬切。
+- 去重：按文件内容 SHA-256（`document.sha256` 唯一索引），重复导入标成「已存在，跳过」。
+- 进度：`KnowledgeImportService` 后台线程逐个处理文件，内存里保留最近 20 个任务；坏文件只记该文件的失败，不影响同批其它文件。
+- 接口：`POST /api/knowledge/import`（multipart，字段 `files`）→ `{jobId,total}`；`GET /api/knowledge/import/{jobId}` 轮询进度；`GET /api/knowledge/documents`；`DELETE /api/knowledge/documents/{id}`。上传副本存到数据目录 `files/imports/`，文件名加 UUID 前缀。
+- 测试：格式 2、切块 5、解析 7（TXT/Markdown/真实 PDF/真实 DOCX/空文件/坏 PDF/超大文件）、存储 4（去重、级联删除）、导入 3（混合批次、重复跳过、任务不存在）、接口 2（上传→进度→列表→删除；不支持的文件只记失败）。
+- 已知限制：PDF 只支持能抽出文字的文件，扫描件没有 OCR；`chunk.embedding` 仍为空，M4-2 再补。
