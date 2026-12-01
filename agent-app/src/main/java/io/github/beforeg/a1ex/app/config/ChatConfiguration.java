@@ -19,7 +19,9 @@ import io.github.beforeg.a1ex.infra.tool.ListFilesTool;
 import io.github.beforeg.a1ex.infra.tool.ReadFileTool;
 import io.github.beforeg.a1ex.infra.tool.SearchFilesTool;
 import io.github.beforeg.a1ex.infra.tool.ToolAuditRepository;
+import io.github.beforeg.a1ex.infra.tool.WebFetchTool;
 import io.github.beforeg.a1ex.infra.tool.WriteFileTool;
+import io.github.beforeg.a1ex.infra.web.WebFetchService;
 import io.github.beforeg.a1ex.infra.workspace.WorkspaceFileService;
 import io.github.beforeg.a1ex.infra.workspace.WorkspacePathGuard;
 import java.nio.file.Path;
@@ -66,7 +68,8 @@ public class ChatConfiguration {
                         new ReadFileTool(workspaceFileService),
                         new SearchFilesTool(workspaceFileService),
                         new WriteFileTool(workspaceFileService),
-                        new DeleteFileTool(workspaceFileService)));
+                        new DeleteFileTool(workspaceFileService),
+                        new WebFetchTool(WebFetchService.standard())));
     }
 
     /** 读操作直接放行，写与删除要用户确认。 */
