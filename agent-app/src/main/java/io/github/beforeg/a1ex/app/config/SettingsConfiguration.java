@@ -8,6 +8,7 @@ import io.github.beforeg.a1ex.infra.config.WorkspaceValidator;
 import io.github.beforeg.a1ex.infra.model.ModelConnectionTester;
 import io.github.beforeg.a1ex.infra.security.ApiKeyStore;
 import io.github.beforeg.a1ex.infra.settings.KnowledgeSettings;
+import io.github.beforeg.a1ex.infra.settings.MemorySettings;
 import io.github.beforeg.a1ex.infra.settings.SettingsRepository;
 import io.github.beforeg.a1ex.infra.settings.WorkspaceStore;
 import java.nio.file.Path;
@@ -27,6 +28,11 @@ public class SettingsConfiguration {
     @Bean
     public KnowledgeSettings knowledgeSettings(SettingsRepository settingsRepository) {
         return new KnowledgeSettings(settingsRepository);
+    }
+
+    @Bean
+    public MemorySettings memorySettings(SettingsRepository settingsRepository) {
+        return new MemorySettings(settingsRepository);
     }
 
     @Bean

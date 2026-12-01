@@ -11,6 +11,7 @@ import io.github.beforeg.a1ex.core.tool.A1exTool;
 import io.github.beforeg.a1ex.core.tool.ToolRegistry;
 import io.github.beforeg.a1ex.core.tool.ToolRisk;
 import io.github.beforeg.a1ex.infra.security.ApiKeyStore;
+import io.github.beforeg.a1ex.infra.settings.MemorySettings;
 import io.github.beforeg.a1ex.infra.settings.SettingsKeys;
 import io.github.beforeg.a1ex.infra.settings.SettingsRepository;
 import io.github.beforeg.a1ex.infra.tool.ToolAuditRepository;
@@ -62,6 +63,7 @@ class ToolApprovalFlowTest {
     @Autowired private LocalAccessGuard guard;
     @Autowired private ConversationService conversations;
     @Autowired private SettingsRepository settings;
+    @Autowired private MemorySettings memorySettings;
     @Autowired private ApiKeyStore apiKeyStore;
     @Autowired private ToolAuditRepository audit;
 
@@ -175,6 +177,7 @@ class ToolApprovalFlowTest {
 
     @BeforeEach
     void prepare() {
+        memorySettings.setEnabled(false);
         MODEL_CALLS.set(0);
         WRITE_INVOCATIONS.set(0);
         settings.put(

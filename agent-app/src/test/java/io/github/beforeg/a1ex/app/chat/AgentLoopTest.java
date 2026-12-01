@@ -8,6 +8,7 @@ import io.github.beforeg.a1ex.app.conversation.ConversationService;
 import io.github.beforeg.a1ex.app.security.LocalAccessGuard;
 import io.github.beforeg.a1ex.infra.conversation.MessageRepository;
 import io.github.beforeg.a1ex.infra.security.ApiKeyStore;
+import io.github.beforeg.a1ex.infra.settings.MemorySettings;
 import io.github.beforeg.a1ex.infra.settings.SettingsKeys;
 import io.github.beforeg.a1ex.infra.settings.SettingsRepository;
 import java.io.IOException;
@@ -53,6 +54,7 @@ class AgentLoopTest {
     @Autowired private ConversationService conversations;
     @Autowired private MessageRepository messages;
     @Autowired private SettingsRepository settings;
+    @Autowired private MemorySettings memorySettings;
     @Autowired private ApiKeyStore apiKeyStore;
 
     private final HttpClient client =
@@ -119,6 +121,7 @@ class AgentLoopTest {
 
     @BeforeEach
     void prepare() {
+        memorySettings.setEnabled(false);
         CALLS.set(0);
         MODE.set(0);
         settings.put(
