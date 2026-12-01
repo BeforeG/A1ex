@@ -26,6 +26,7 @@ public record DataDirectory(Path root) {
     public static final String FILES_DIR_NAME = "files";
     public static final String LOGS_DIR_NAME = "logs";
     public static final String BACKUPS_DIR_NAME = "backups";
+    public static final String TRASH_DIR_NAME = "trash";
 
     public DataDirectory {
         root = Objects.requireNonNull(root, "root").toAbsolutePath().normalize();
@@ -53,6 +54,11 @@ public record DataDirectory(Path root) {
     /** 备份目录。 */
     public Path backupsDir() {
         return root.resolve(BACKUPS_DIR_NAME);
+    }
+
+    /** 回收目录：删除文件时移到这里，用户可恢复（首次删除时才创建）。 */
+    public Path trashDir() {
+        return root.resolve(TRASH_DIR_NAME);
     }
 
     /** 是否落在云同步目录里（只用于提示）。 */
