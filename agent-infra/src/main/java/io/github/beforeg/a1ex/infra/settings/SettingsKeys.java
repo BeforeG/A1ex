@@ -15,11 +15,17 @@ public final class SettingsKeys {
     /** 首次启动向导是否已完成。 */
     public static final String WIZARD_COMPLETED = "wizard.completed";
 
+    /** 知识库总开关（回答前是否检索私有知识库）。 */
+    public static final String KNOWLEDGE_ENABLED = "knowledge.enabled";
+
     /** 默认接口地址，见 DeepSeek 文档。 */
     public static final String DEFAULT_BASE_URL = "https://api.deepseek.com";
 
     /** 默认模型名。 */
     public static final String DEFAULT_MODEL_NAME = "deepseek-flash";
+
+    /** 知识库默认开启：没设置过就当开启。 */
+    public static final String DEFAULT_KNOWLEDGE_ENABLED = "true";
 
     private SettingsKeys() {}
 }

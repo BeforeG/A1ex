@@ -132,6 +132,34 @@ class KnowledgeApiTest {
         assertThat(progress).contains("\"finished\":true").contains("FAILED").contains("不支持");
     }
 
+    @Test
+    @DisplayName("知识库开关默认开启，能关闭再打开；缺字段返回 400")
+    void switchIsPersisted() throws Exception {
+        String cookie = sessionCookie();
+        assertThat(get(cookie, "/api/knowledge/settings").body()).contains("\"enabled\":true");
+
+        HttpResponse<String> disabled = putJson(cookie, "{\"enabled\":false}");
+        assertThat(disabled.statusCode()).isEqualTo(200);
+        assertThat(disabled.body()).contains("\"enabled\":false");
+        assertThat(get(cookie, "/api/knowledge/settings").body()).contains("\"enabled\":false");
+
+        HttpResponse<String> enabled = putJson(cookie, "{\"enabled\":true}");
+        assertThat(enabled.body()).contains("\"enabled\":true");
+
+        HttpResponse<String> missing = putJson(cookie, "{}");
+        assertThat(missing.statusCode()).isEqualTo(400);
+    }
+
+    private HttpResponse<String> putJson(String cookie, String body) throws Exception {
+        return client.send(
+                HttpRequest.newBuilder(uri("/api/knowledge/settings"))
+                        .header("Cookie", cookie)
+                        .header("Content-Type", "application/json")
+                        .PUT(HttpRequest.BodyPublishers.ofString(body))
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
     private static final String BOUNDARY = "----a1ex-test-boundary";
 
     private String sessionCookie() throws Exception {

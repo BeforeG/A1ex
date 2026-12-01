@@ -4,6 +4,7 @@ import io.github.beforeg.a1ex.infra.config.DataDirectory;
 import io.github.beforeg.a1ex.infra.knowledge.DocumentRepository;
 import io.github.beforeg.a1ex.infra.knowledge.KnowledgeImportService;
 import io.github.beforeg.a1ex.infra.knowledge.KnowledgeIndex;
+import io.github.beforeg.a1ex.infra.settings.KnowledgeSettings;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -16,6 +17,8 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -29,16 +32,19 @@ public class KnowledgeController {
     private final KnowledgeImportService imports;
     private final DocumentRepository documents;
     private final KnowledgeIndex index;
+    private final KnowledgeSettings knowledgeSettings;
     private final DataDirectory dataDirectory;
 
     public KnowledgeController(
             KnowledgeImportService imports,
             DocumentRepository documents,
             KnowledgeIndex index,
+            KnowledgeSettings knowledgeSettings,
             DataDirectory dataDirectory) {
         this.imports = imports;
         this.documents = documents;
         this.index = index;
+        this.knowledgeSettings = knowledgeSettings;
         this.dataDirectory = dataDirectory;
     }
 
@@ -97,6 +103,25 @@ public class KnowledgeController {
     public KnowledgeIndex.Status status() {
         return index.status();
     }
+
+    /** 知识库总开关。 */
+    @GetMapping("/settings")
+    public Map<String, Object> settings() {
+        return Map.of("enabled", knowledgeSettings.isEnabled());
+    }
+
+    /** 打开或关闭知识库；关掉后聊天不再检索，但文档和向量都保留。 */
+    @PutMapping("/settings")
+    public Map<String, Object> saveSettings(@RequestBody SettingsRequest request) {
+        if (request == null || request.enabled() == null) {
+            throw new IllegalArgumentException("缺少 enabled 字段");
+        }
+        knowledgeSettings.setEnabled(request.enabled());
+        return Map.of("enabled", knowledgeSettings.isEnabled());
+    }
+
+    /** 开关请求。 */
+    public record SettingsRequest(Boolean enabled) {}
 
     /** 删除文档（切块一起删），同时从内存索引移除，删完检索不到。 */
     @DeleteMapping("/documents/{id}")

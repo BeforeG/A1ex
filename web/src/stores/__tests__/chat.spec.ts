@@ -243,8 +243,29 @@ describe('chat store', () => {
 
     expect(store.sources).toHaveLength(1)
     expect(store.sources[0]!.title).toBe('产品说明')
+    expect(store.sourcesReceived).toBe(true)
 
     await store.select('c1')
     expect(store.sources).toHaveLength(0)
+    expect(store.sourcesReceived).toBe(false)
+  })
+
+  it('知识库开着但没检索到内容时，记下来以便界面如实说明', async () => {
+    vi.mocked(listConversations).mockResolvedValue([conversation])
+    vi.mocked(listMessages).mockResolvedValue([])
+
+    const store = useChatStore()
+    vi.mocked(streamChat).mockImplementation(async (_id, _content, handlers) => {
+      handlers.onSources?.({ snippets: [] })
+      handlers.onToken?.('这个问题我不确定')
+      handlers.onDone?.({ messageId: 'm2', status: 'complete', cancelled: false })
+    })
+
+    await store.loadConversations()
+    await store.select('c1')
+    await store.send('一个知识库里没有的问题')
+
+    expect(store.sources).toHaveLength(0)
+    expect(store.sourcesReceived).toBe(true)
   })
 })
