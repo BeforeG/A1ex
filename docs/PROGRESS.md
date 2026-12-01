@@ -43,7 +43,7 @@
 - `.github/workflows/ci.yml`：`windows-latest` 上 `actions/checkout` → `setup-java 21 (temurin, maven 缓存)` → npm 缓存 → `./mvnw -B verify`（格式检查、后端测试、覆盖率门禁、前端 install/lint/build/Vitest、打 jar）→ `scripts/secret-scan.sh` → 上传 jar 与 JaCoCo 报告。
 - `.github/dependabot.yml`：每周检查 Maven（`/`）、npm（`/web`）、GitHub Actions。
 - 已用 `actionlint 1.7.7` 校验 `ci.yml`，无告警；`./mvnw -B verify` 与 `scripts/secret-scan.sh` 已在本机 Windows 上跑通（含密钥扫描的正向/反向用例）。
-- **2026-12-01 已推送到 GitHub 并通过首次 CI**：`main` 推到 `BeforeG/A1ex`，run [46590559563](https://github.com/BeforeG/A1ex/actions/runs/46590559563) 在 `windows-latest` 上 1m8s 全绿（构建与测试 → 密钥扫描 → 上传 jar / 覆盖率）。
+- **2026-12-01 已推送到 GitHub 并通过 CI**：`main` 推到 `BeforeG/A1ex`，run [46591210197](https://github.com/BeforeG/A1ex/actions/runs/46591210197) 在 `windows-latest` 上全绿（构建与测试 → 密钥扫描 → 上传 jar / 覆盖率），无告警。动作版本已升到 checkout@v5 / setup-java@v5 / cache@v5 / upload-artifact@v6（都跑在 Node 24 上）。
 - 推送时发现 OAuth 令牌缺少 `workflow` 权限会被拒（`refusing to allow an OAuth App to create or update workflow`），已用 `gh auth refresh -s workflow` 补齐。
 - `dependabot.yml` 已生效，推送后立刻开出 3 个更新任务（maven / npm / github-actions）。
 - `release.yml`（打 `v*` 标签发布）与 `live.yml`（真实接口冒烟）按计划在后面的里程碑再加：前者要等 M4-5 的 `jpackage` 打包，后者要等 M2 的模型接入与仓库 Secret。
