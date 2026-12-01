@@ -3,6 +3,7 @@ import { createRouter, createWebHashHistory } from 'vue-router'
 import ChatView from '@/views/ChatView.vue'
 import HomeView from '@/views/HomeView.vue'
 import KnowledgeView from '@/views/KnowledgeView.vue'
+import MemoryView from '@/views/MemoryView.vue'
 import SettingsView from '@/views/SettingsView.vue'
 
 /**
@@ -17,6 +18,7 @@ const router = createRouter({
     { path: '/', name: 'home', component: HomeView },
     { path: '/chat', name: 'chat', component: ChatView },
     { path: '/knowledge', name: 'knowledge', component: KnowledgeView },
+    { path: '/memory', name: 'memory', component: MemoryView },
     { path: '/settings', name: 'settings', component: SettingsView },
   ],
 })

@@ -37,6 +37,7 @@ async function onExit(): Promise<void> {
         <RouterLink :class="{ active: isActive('home') }" to="/">首页</RouterLink>
         <RouterLink :class="{ active: isActive('chat') }" to="/chat">对话</RouterLink>
         <RouterLink :class="{ active: isActive('knowledge') }" to="/knowledge">知识库</RouterLink>
+        <RouterLink :class="{ active: isActive('memory') }" to="/memory">记忆</RouterLink>
         <RouterLink :class="{ active: isActive('settings') }" to="/settings">设置</RouterLink>
         <el-button class="exit" size="small" text type="danger" @click="onExit">
           退出应用

@@ -22,6 +22,7 @@ web/
    ├─ api/client.ts        设置/健康检查的 HTTP 请求
    ├─ api/chat.ts          对话接口 + SSE 流解析
    ├─ api/knowledge.ts     知识库接口（文档、导入、开关）
+   ├─ api/memory.ts        长期记忆接口（列表、确认/拒绝、删除、开关）
    ├─ stores/app.ts        应用状态（健康检查结果）
    ├─ stores/chat.ts       对话状态（会话、消息、流式内容、工具步骤、来源）
    ├─ stores/settings.ts   设置页状态
@@ -30,6 +31,7 @@ web/
    ├─ views/HomeView.vue   首页：后端连接卡片
    ├─ views/ChatView.vue   对话页：会话列表、消息、工具确认弹窗、来源引用
    ├─ views/KnowledgeView.vue  知识库页：开关、导入、文档列表
+   ├─ views/MemoryView.vue     记忆页：开关、待确认/已确认/已拒绝列表
    ├─ views/SettingsView.vue   设置页
    ├─ assets/main.css      全局样式（只做最小排版）
    └─ __tests__/           与源码同目录的 Vitest 测试
@@ -124,6 +126,17 @@ Vue 用「响应式」代替手动刷新界面：**只要改了 `ref`/`computed`
 「无相关内容时如实说明」的数据流：后端开着知识库但检索为空时会发一个空的 `sources` 事件，store 把 `sourcesReceived` 置为 true；`ChatView.vue` 看到「收到过 sources 但列表为空」就显示「知识库中没有找到相关内容」。开关关掉时后端不发事件，界面也不提示。
 
 用 Java 类比：这个页面相当于一个 `@Controller` + 一小段 `@Service` 逻辑合在客户端——`api/knowledge.ts` 是它的 `RestTemplate` 客户端，页面里的 `ref` 就是它的局部变量；`ElMessageBox.confirm` 相当于一次阻塞式确认对话框（`JOptionPane.showConfirmDialog`），返回 Promise 所以写成 `await`。轮询就像定时任务里 `while (!finished) sleep(500)`，只是用 `setInterval` 实现，离开页面时要 `clearInterval`（相当于 `@PreDestroy` 里关资源）。
+
+## 记忆页面（M5-3）
+
+`views/MemoryView.vue` 是「记忆」导航项对应的页面，和知识库页同一个模式：页面自带状态、`api/memory.ts` 负责请求。
+
+1. 打开页面：`GET /api/memories` 一次拿到开关状态和全部记忆，按 `status` 分成「待确认 / 已确认 / 已拒绝」三个 `computed` 列表；用 `el-tabs` 展示，标签上直接显示数量。
+2. 确认 / 拒绝：调 `POST /api/memories/{id}/confirm|reject`，成功后重新拉列表。确认后这条记忆才会进入下一次回答的画像（后端每次回答前现算画像）。
+3. 删除：`ElMessageBox.confirm` 二次确认后调 `DELETE /api/memories/{id}`，再刷新列表；删除后画像立即同步（下一次回答不再包含它）。
+4. 开关：`el-switch` 的 `change` 事件调 `PUT /api/memories/settings`；失败时把开关拨回去。
+
+用 Java 类比：三个 tab 就是三个 `List<MemoryItem>` 的过滤视图（相当于三个 `Stream.filter` 的结果），不需要额外存一份数据；操作后统一重新拉列表，等价于「改完直接 `refresh()` 而不是在本地拼状态」，逻辑最不容易出错。
 
 ## 怎么跑
 

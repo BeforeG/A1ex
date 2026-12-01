@@ -8,7 +8,7 @@ A1ex 是一个单用户、本地运行、开源的个人智能体：Spring Boot 
 - 只监听 `127.0.0.1`，不提供多用户、云同步、手机端。
 - 不执行任意 Shell 命令，不控制鼠标键盘。
 
-当前状态：**M4 私有知识库完成，M5 长期记忆未开始**（详见 [docs/PROGRESS.md](docs/PROGRESS.md)）。
+当前状态：**M5 长期记忆完成，M6 规划与多步执行未开始**（详见 [docs/PROGRESS.md](docs/PROGRESS.md)）。
 
 ![首页](docs/images/m0-home.png)
 
