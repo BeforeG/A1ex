@@ -13,14 +13,17 @@ import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.chat.response.PartialThinking;
 import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
 import io.github.beforeg.a1ex.app.conversation.ConversationService;
+import io.github.beforeg.a1ex.app.tool.ToolApprovalService;
 import io.github.beforeg.a1ex.core.chat.MessageRole;
 import io.github.beforeg.a1ex.core.context.ContextAssembler;
 import io.github.beforeg.a1ex.core.context.HistorySummarizer;
 import io.github.beforeg.a1ex.core.model.ModelSettings;
 import io.github.beforeg.a1ex.core.tool.A1exTool;
+import io.github.beforeg.a1ex.core.tool.PermissionPolicy;
 import io.github.beforeg.a1ex.core.tool.ToolGate;
 import io.github.beforeg.a1ex.core.tool.ToolRegistry;
 import io.github.beforeg.a1ex.infra.conversation.MessageRepository;
+import io.github.beforeg.a1ex.infra.tool.ToolAuditRepository;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -68,7 +71,9 @@ public class ChatService {
     private final MessageRepository messages;
     private final ModelSettingsResolver resolver;
     private final ToolRegistry tools;
-    private final ToolGate toolGate;
+    private final PermissionPolicy permissionPolicy;
+    private final ToolApprovalService approvals;
+    private final ToolAuditRepository audit;
     private final Map<String, ChatRun> runs = new ConcurrentHashMap<>();
 
     public ChatService(
@@ -76,12 +81,16 @@ public class ChatService {
             MessageRepository messages,
             ModelSettingsResolver resolver,
             ToolRegistry tools,
-            ToolGate toolGate) {
+            PermissionPolicy permissionPolicy,
+            ToolApprovalService approvals,
+            ToolAuditRepository audit) {
         this.conversations = conversations;
         this.messages = messages;
         this.resolver = resolver;
         this.tools = tools;
-        this.toolGate = toolGate;
+        this.permissionPolicy = permissionPolicy;
+        this.approvals = approvals;
+        this.audit = audit;
     }
 
     /**
@@ -117,6 +126,7 @@ public class ChatService {
             return false;
         }
         run.cancel();
+        approvals.cancelAll(conversationId);
         return true;
     }
 
@@ -338,8 +348,9 @@ public class ChatService {
             return ToolExecutionResultMessage.from(request, message);
         }
         Map<String, Object> arguments = parseArguments(request.arguments());
-        ToolGate.GateDecision decision = toolGate.check(tool, arguments, run.conversationId);
+        ToolGate.GateDecision decision = permissionPolicy.decide(tool);
         if (!decision.allowed()) {
+            audit.record(run.conversationId, request.name(), request.arguments(), "rejected", null);
             String message = "工具调用被拒绝：" + decision.reason();
             send(
                     run,
@@ -355,6 +366,39 @@ public class ChatService {
                             true));
             return ToolExecutionResultMessage.from(request, message);
         }
+        if (decision.needsConfirmation()) {
+            var approval =
+                    approvals.request(run.conversationId, request.name(), request.arguments());
+            audit.record(run.conversationId, request.name(), request.arguments(), "pending", null);
+            send(
+                    run,
+                    "approval_required",
+                    Map.of(
+                            "requestId", approval.requestId(),
+                            "tool", request.name(),
+                            "arguments", request.arguments(),
+                            "risk", tool.risk().name()));
+            boolean approved = approvals.await(approval);
+            if (!approved) {
+                audit.record(
+                        run.conversationId, request.name(), request.arguments(), "rejected", null);
+                String message = "用户拒绝了这次工具调用：" + request.name();
+                send(
+                        run,
+                        "tool_result",
+                        Map.of(
+                                "id",
+                                request.id(),
+                                "name",
+                                request.name(),
+                                "content",
+                                message,
+                                "error",
+                                true));
+                return ToolExecutionResultMessage.from(request, message);
+            }
+            audit.record(run.conversationId, request.name(), request.arguments(), "allowed", null);
+        }
         String result;
         boolean error = false;
         try {
@@ -367,6 +411,7 @@ public class ChatService {
             result = "工具执行异常：" + e.getMessage();
             error = true;
         }
+        audit.record(run.conversationId, request.name(), request.arguments(), "allowed", result);
         send(
                 run,
                 "tool_result",
