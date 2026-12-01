@@ -14,6 +14,7 @@ import dev.langchain4j.model.chat.response.PartialThinking;
 import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
 import io.github.beforeg.a1ex.app.conversation.ConversationService;
 import io.github.beforeg.a1ex.app.memory.MemoryExtractionService;
+import io.github.beforeg.a1ex.app.memory.MemoryProfileService;
 import io.github.beforeg.a1ex.app.tool.ToolApprovalService;
 import io.github.beforeg.a1ex.core.chat.MessageRole;
 import io.github.beforeg.a1ex.core.context.ContextAssembler;
@@ -82,6 +83,7 @@ public class ChatService {
     private final KnowledgeRetriever knowledgeRetriever;
     private final KnowledgeSettings knowledgeSettings;
     private final MemoryExtractionService memoryExtraction;
+    private final MemoryProfileService memoryProfile;
     private final Map<String, ChatRun> runs = new ConcurrentHashMap<>();
 
     public ChatService(
@@ -94,7 +96,8 @@ public class ChatService {
             ToolAuditRepository audit,
             KnowledgeRetriever knowledgeRetriever,
             KnowledgeSettings knowledgeSettings,
-            MemoryExtractionService memoryExtraction) {
+            MemoryExtractionService memoryExtraction,
+            MemoryProfileService memoryProfile) {
         this.conversations = conversations;
         this.messages = messages;
         this.resolver = resolver;
@@ -105,6 +108,7 @@ public class ChatService {
         this.knowledgeRetriever = knowledgeRetriever;
         this.knowledgeSettings = knowledgeSettings;
         this.memoryExtraction = memoryExtraction;
+        this.memoryProfile = memoryProfile;
     }
 
     /**
@@ -160,6 +164,7 @@ public class ChatService {
                     messages.listByConversation(run.conversationId);
             List<ChatMessage> context =
                     new ArrayList<>(toLangChain4j(assembleContext(settings, history)));
+            injectMemory(run, context);
             injectKnowledge(run, context);
 
             Throwable failure = null;
@@ -242,6 +247,24 @@ public class ChatService {
                         ? new ModelHistorySummarizer(resolver.provider().chatModel(settings))
                         : null;
         return new ContextAssembler(contextBudget).assemble(history, summarizer);
+    }
+
+    /**
+     * 把已确认的长期记忆拼成画像提示，插在系统提示后面。
+     *
+     * <p>每次回答现算：用户刚确认/删除的记忆立刻生效，不需要重启或新开会话。
+     */
+    private void injectMemory(ChatRun run, List<ChatMessage> context) {
+        memoryProfile
+                .blockFor(run.userContent)
+                .ifPresent(block -> {
+                    int position = 0;
+                    while (position < context.size()
+                            && context.get(position) instanceof SystemMessage) {
+                        position++;
+                    }
+                    context.add(position, SystemMessage.from(block));
+                });
     }
 
     /**

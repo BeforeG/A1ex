@@ -150,7 +150,7 @@ public class MemoryExtractionService {
         不要提取：临时的任务内容、一次性的问题、助手自己的话、任何密钥或隐私号码。
         最多 %d 条，没有值得记的就返回空数组 []。
         只输出 JSON 数组，不要解释，不要 Markdown 代码块。格式：
-        [{"kind":"preference","content":"用户喜欢简洁的回答"}]
+        [{"kind":"preference","content":"用户的偏好描述"}]
 
         对话如下：
         用户：%s
