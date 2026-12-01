@@ -11,6 +11,8 @@ import dev.langchain4j.model.chat.response.PartialThinking;
 import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
 import io.github.beforeg.a1ex.app.conversation.ConversationService;
 import io.github.beforeg.a1ex.core.chat.MessageRole;
+import io.github.beforeg.a1ex.core.context.ContextAssembler;
+import io.github.beforeg.a1ex.core.context.HistorySummarizer;
 import io.github.beforeg.a1ex.infra.conversation.MessageRepository;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -41,7 +43,8 @@ public class ChatService {
     private static final Logger log = LoggerFactory.getLogger(ChatService.class);
 
     /** 上下文里最多带多少条历史消息（更精细的裁剪在 M2-4）。 */
-    private static final int HISTORY_LIMIT = 50;
+    /** 历史超过这么多条才生成摘要，避免每次请求都多花一次模型调用。 */
+    private static final int SUMMARY_THRESHOLD = 30;
 
     /** 首次响应最多等多久。 */
     private static final long RESPONSE_TIMEOUT_MINUTES = 5;
@@ -113,13 +116,20 @@ public class ChatService {
         StringBuilder thinking = new StringBuilder();
         AtomicBoolean produced = new AtomicBoolean(false);
         try {
-            StreamingChatModel model = resolver.provider().streamingChatModel(resolver.settings());
-            ChatRequest request =
-                    ChatRequest.builder()
-                            .messages(
-                                    toLangChain4j(
-                                            messages.listRecent(run.conversationId, HISTORY_LIMIT)))
-                            .build();
+            var settings = resolver.settings();
+            StreamingChatModel model = resolver.provider().streamingChatModel(settings);
+            List<io.github.beforeg.a1ex.core.chat.ChatMessage> history =
+                    messages.listByConversation(run.conversationId);
+            // 给模型回复留 1/4 的窗口；历史很长时才生成摘要（每次请求都摘要太贵）
+            int contextBudget =
+                    Math.max(500, (int) (resolver.capabilities().contextWindowTokens() * 0.75));
+            HistorySummarizer summarizer =
+                    history.size() > SUMMARY_THRESHOLD
+                            ? new ModelHistorySummarizer(resolver.provider().chatModel(settings))
+                            : null;
+            List<io.github.beforeg.a1ex.core.chat.ChatMessage> context =
+                    new ContextAssembler(contextBudget).assemble(history, summarizer);
+            ChatRequest request = ChatRequest.builder().messages(toLangChain4j(context)).build();
 
             Throwable failure = null;
             for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
