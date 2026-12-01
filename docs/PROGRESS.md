@@ -24,7 +24,7 @@
 | M0-1 | 克隆现有仓库并补充 README、`.gitattributes`、`.gitignore`、`AGENTS.md`、进度文件 | 已完成 |
 | M0-2 | Maven 多模块、Wrapper、BOM、Spotless | 已完成 |
 | M0-3 | Vue 工程、ESLint、Vitest，接入 Maven 打包 | 已完成 |
-| M0-4 | `ci.yml` | 已完成（待 GitHub 实跑验证） |
+| M0-4 | `ci.yml` | 已完成（GitHub Actions 首跑通过） |
 
 ## 已完成
 
@@ -43,7 +43,9 @@
 - `.github/workflows/ci.yml`：`windows-latest` 上 `actions/checkout` → `setup-java 21 (temurin, maven 缓存)` → npm 缓存 → `./mvnw -B verify`（格式检查、后端测试、覆盖率门禁、前端 install/lint/build/Vitest、打 jar）→ `scripts/secret-scan.sh` → 上传 jar 与 JaCoCo 报告。
 - `.github/dependabot.yml`：每周检查 Maven（`/`）、npm（`/web`）、GitHub Actions。
 - 已用 `actionlint 1.7.7` 校验 `ci.yml`，无告警；`./mvnw -B verify` 与 `scripts/secret-scan.sh` 已在本机 Windows 上跑通（含密钥扫描的正向/反向用例）。
-- **尚未在 GitHub Actions 上真实跑过**：本机没有可用的推送凭据（`gh` 未登录、SSH 公钥未被接受），PR 与 CI 结果需要作者推送后确认。
+- **2026-12-01 已推送到 GitHub 并通过首次 CI**：`main` 推到 `BeforeG/A1ex`，run [46590559563](https://github.com/BeforeG/A1ex/actions/runs/46590559563) 在 `windows-latest` 上 1m8s 全绿（构建与测试 → 密钥扫描 → 上传 jar / 覆盖率）。
+- 推送时发现 OAuth 令牌缺少 `workflow` 权限会被拒（`refusing to allow an OAuth App to create or update workflow`），已用 `gh auth refresh -s workflow` 补齐。
+- `dependabot.yml` 已生效，推送后立刻开出 3 个更新任务（maven / npm / github-actions）。
 - `release.yml`（打 `v*` 标签发布）与 `live.yml`（真实接口冒烟）按计划在后面的里程碑再加：前者要等 M4-5 的 `jpackage` 打包，后者要等 M2 的模型接入与仓库 Secret。
 
 ## 踩过的坑（重要，避免重复）
@@ -70,6 +72,6 @@
 
 ## 遗留问题
 
-1. **推送到 GitHub 需要作者提供凭据**：本机 `gh` 未登录、SSH 公钥未被 GitHub 接受，目前只有本地提交与合并，`main` 尚未推送到 `origin`。
+1. **推送凭据**：2026-12-01 已用 `gh auth login` 完成（账号 `BeforeG`，令牌含 `repo` + `workflow`），`git push` 可直接用；代理 `127.0.0.1:7897` 已在 git 配置里，gh 需要 `HTTPS_PROXY` 环境变量。
 2. **待作者补充项按默认值执行**（2026-12-01 作者确认）：邮件与日历不进首版（以后通过 MCP 接入）；界面语言中文并预留多语言；暂不做联网搜索工具；README 的 “like muse” 按任务书功能范围理解，不额外对标。
 3. **CI 尚未在 GitHub 上真实跑过**：M0-4 的 `ci.yml` 已用 `actionlint` 校验，各步骤命令已在本机 Windows 上跑通，但首次运行结果需要作者推送后确认。
