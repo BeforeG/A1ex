@@ -8,7 +8,7 @@ A1ex 是一个单用户、本地运行、开源的个人智能体：Spring Boot 
 - 只监听 `127.0.0.1`，不提供多用户、云同步、手机端。
 - 不执行任意 Shell 命令，不控制鼠标键盘。
 
-当前状态：**M0 工程骨架**（详见 [docs/PROGRESS.md](docs/PROGRESS.md)）。
+当前状态：**M4 私有知识库完成，M5 长期记忆未开始**（详见 [docs/PROGRESS.md](docs/PROGRESS.md)）。
 
 ![首页](docs/images/m0-home.png)
 
@@ -55,6 +55,21 @@ cd web
 npm install
 npm run dev
 ```
+
+## Windows 发布包
+
+发布包是自带 Java 运行时的绿色压缩包：解压后双击 `A1ex.exe` 即可启动，不需要用户预装 Java。
+
+```bash
+# 生成 agent-app/target/dist/A1ex/ 与 agent-app/target/A1ex-<版本>-win-x64.zip
+bash scripts/package-windows.sh 0.4.0
+```
+
+实现方式：`jpackage --type app-image` 把 Spring Boot fat jar 和一份精简 JDK 运行时打进同一个目录，再压缩成 zip。启动后会弹出控制台窗口，里面打印带一次性令牌的入口链接，在浏览器打开即可。
+
+正式发布走 `.github/workflows/release.yml`：给 `main` 打 `v*` 标签并推送后，CI 会完整跑测试、打 Windows 包、创建 GitHub Release 并附上 zip。手动触发同一工作流只构建和上传 artifact，不创建 Release。
+
+界面右上角的「退出应用」会调用 `POST /api/app/exit`，后端先返回响应，再关闭 Spring 上下文并结束进程。
 
 ## 目录结构
 

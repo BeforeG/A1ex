@@ -1,9 +1,31 @@
 <script setup lang="ts">
 import { RouterLink, RouterView, useRoute } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+
+import { exitApp } from '@/api/client'
 
 const route = useRoute()
 
 const isActive = (name: string) => route.name === name
+
+/** 退出应用：先确认，再让后端关闭；窗口会随进程结束而关闭。 */
+async function onExit(): Promise<void> {
+  try {
+    await ElMessageBox.confirm('确定退出 A1ex？正在进行的回答会中断。', '退出应用', {
+      type: 'warning',
+      confirmButtonText: '退出',
+      cancelButtonText: '取消',
+    })
+  } catch {
+    return
+  }
+  try {
+    await exitApp()
+    ElMessage.success('应用正在退出，可以关闭这个窗口了')
+  } catch (cause) {
+    ElMessage.error(cause instanceof Error ? cause.message : String(cause))
+  }
+}
 </script>
 
 <template>
@@ -16,6 +38,9 @@ const isActive = (name: string) => route.name === name
         <RouterLink :class="{ active: isActive('chat') }" to="/chat">对话</RouterLink>
         <RouterLink :class="{ active: isActive('knowledge') }" to="/knowledge">知识库</RouterLink>
         <RouterLink :class="{ active: isActive('settings') }" to="/settings">设置</RouterLink>
+        <el-button class="exit" size="small" text type="danger" @click="onExit">
+          退出应用
+        </el-button>
       </nav>
     </el-header>
     <el-main>
@@ -64,5 +89,13 @@ const isActive = (name: string) => route.name === name
 .nav a.active {
   color: #409eff;
   border-bottom-color: #409eff;
+}
+
+.nav {
+  align-items: center;
+}
+
+.exit {
+  margin-left: 4px;
 }
 </style>

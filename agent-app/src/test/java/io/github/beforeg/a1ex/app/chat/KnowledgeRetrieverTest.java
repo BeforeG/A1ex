@@ -23,7 +23,7 @@ class KnowledgeRetrieverTest {
     void setUp() {
         index = new EmbeddingIndex();
         embedder = new CountingEmbedder();
-        retriever = new KnowledgeRetriever(index, embedder);
+        retriever = new KnowledgeRetriever(index, () -> embedder);
     }
 
     private static EmbeddedChunk chunk(String content, float... vector) {

@@ -53,10 +53,10 @@ public class LocalAccessConfiguration {
                 .collect(Collectors.toUnmodifiableSet());
     }
 
-    /** 启动后打印入口链接，方便从控制台或启动器打开。 */
+    /** 启动后打印入口链接，方便从控制台或启动器打开。用 server.port，命令行改端口时链接也跟着变。 */
     @Bean
     public ApplicationRunner launchUrlPrinter(
-            LocalAccessGuard guard, @Value("${local.server.port:8080}") int port) {
+            LocalAccessGuard guard, @Value("${server.port:8080}") int port) {
         return args -> {
             String url = "http://127.0.0.1:" + port + "/auth?token=" + guard.launchToken();
             log.info("在浏览器打开以下链接进入 A1ex：{}", url);

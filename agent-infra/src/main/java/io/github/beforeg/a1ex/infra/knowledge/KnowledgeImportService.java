@@ -17,6 +17,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 /**
  * 导入文档：解析 → 切块 → 算向量 → 去重 → 落库 → 写内存索引，后台执行并暴露进度。
@@ -68,7 +69,7 @@ public final class KnowledgeImportService {
 
     private final DocumentRepository documents;
     private final DocumentTextParser parser;
-    private final TextEmbedder embedder;
+    private final Supplier<TextEmbedder> embedder;
     private final KnowledgeIndex index;
     private final TextChunker chunker = new TextChunker();
     private final Map<String, JobState> jobs = new ConcurrentHashMap<>();
@@ -76,7 +77,7 @@ public final class KnowledgeImportService {
     public KnowledgeImportService(
             DocumentRepository documents,
             DocumentTextParser parser,
-            TextEmbedder embedder,
+            Supplier<TextEmbedder> embedder,
             KnowledgeIndex index) {
         this.documents = documents;
         this.parser = parser;
@@ -168,9 +169,9 @@ public final class KnowledgeImportService {
         return new FileResult(fileName, Outcome.FAILED, message, null, 0);
     }
 
-    /** 把切块交给模型算向量，并配对成 {@link EmbeddedChunk}。 */
+    /** 把切块交给模型算向量，并配对成 {@link EmbeddedChunk}。模型是懒加载的，第一次导入才真正初始化。 */
     private List<EmbeddedChunk> embed(List<String> chunks) {
-        List<float[]> vectors = embedder.embedAll(chunks);
+        List<float[]> vectors = embedder.get().embedAll(chunks);
         if (vectors.size() != chunks.size()) {
             throw new KnowledgeException("向量数量和切块数量不一致：" + vectors.size() + " / " + chunks.size());
         }
