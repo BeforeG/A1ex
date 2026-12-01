@@ -19,9 +19,18 @@ web/
    ├─ main.ts              入口：创建应用、注册 Pinia/路由/Element Plus、挂载根组件
    ├─ App.vue              根组件：顶部标题栏 + <router-view />
    ├─ router/index.ts      路由表（hash 模式）
-   ├─ api/client.ts        所有 HTTP 请求的唯一出口
+   ├─ api/client.ts        设置/健康检查的 HTTP 请求
+   ├─ api/chat.ts          对话接口 + SSE 流解析
+   ├─ api/knowledge.ts     知识库接口（文档、导入、开关）
    ├─ stores/app.ts        应用状态（健康检查结果）
+   ├─ stores/chat.ts       对话状态（会话、消息、流式内容、工具步骤、来源）
+   ├─ stores/settings.ts   设置页状态
+   ├─ components/          可复用小组件（目录选择、来源列表）
+   ├─ utils/markdown.ts    Markdown 渲染 + DOMPurify 清洗
    ├─ views/HomeView.vue   首页：后端连接卡片
+   ├─ views/ChatView.vue   对话页：会话列表、消息、工具确认弹窗、来源引用
+   ├─ views/KnowledgeView.vue  知识库页：开关、导入、文档列表
+   ├─ views/SettingsView.vue   设置页
    ├─ assets/main.css      全局样式（只做最小排版）
    └─ __tests__/           与源码同目录的 Vitest 测试
 ```
@@ -102,6 +111,19 @@ Vue 用「响应式」代替手动刷新界面：**只要改了 `ref`/`computed`
 用 Java 类比：`SourceList.vue` 是一个只接收 `List<Snippet>` 的展示组件（相当于一个 `record` 加 `toString()`），它不请求数据、不改状态；数据由 store 统一持有，和工具调用那套是同一个模式。后端在 `KnowledgeRetriever.systemPrompt()` 里把同一条资料写进系统提示，编号两边一致，所以模型写的 `[1]` 和界面上的 `[1]` 指向同一段。
 
 说明：来源只随本次回答下发，没有写进消息表，所以重新打开历史对话不会显示来源（和工具过程一样，等 M6-2 一起补持久化）。
+
+## 知识库页面（M4-4）
+
+`views/KnowledgeView.vue` 是「知识库」导航项对应的页面，自己管状态、不经过 Pinia，因为只有这一个页面用到：
+
+1. 打开页面：`onMounted` 依次调 `getKnowledgeSettings()`（开关）、`listDocuments()`（表格）、`knowledgeStatus()`（统计卡片）。
+2. 导入：点「导入文件」触发隐藏的 `<input type="file" multiple>`；选中后 `importFiles()` 用 `FormData` 一次上传多个文件，后端立刻返回 `jobId`，然后每 500ms 轮询 `getImportJob()`，直到 `finished` 为 true 再刷新列表。
+3. 删除：`ElMessageBox.confirm` 二次确认后调 `deleteDocument()`，再刷新列表。
+4. 开关：`el-switch` 的 `change` 事件调 `setKnowledgeSettings()`；失败时把开关拨回去并显示错误。
+
+「无相关内容时如实说明」的数据流：后端开着知识库但检索为空时会发一个空的 `sources` 事件，store 把 `sourcesReceived` 置为 true；`ChatView.vue` 看到「收到过 sources 但列表为空」就显示「知识库中没有找到相关内容」。开关关掉时后端不发事件，界面也不提示。
+
+用 Java 类比：这个页面相当于一个 `@Controller` + 一小段 `@Service` 逻辑合在客户端——`api/knowledge.ts` 是它的 `RestTemplate` 客户端，页面里的 `ref` 就是它的局部变量；`ElMessageBox.confirm` 相当于一次阻塞式确认对话框（`JOptionPane.showConfirmDialog`），返回 Promise 所以写成 `await`。轮询就像定时任务里 `while (!finished) sleep(500)`，只是用 `setInterval` 实现，离开页面时要 `clearInterval`（相当于 `@PreDestroy` 里关资源）。
 
 ## 怎么跑
 

@@ -120,4 +120,18 @@ describe('ChatView 工具确认弹窗', () => {
     expect(wrapper.text()).toContain('A1ex 支持私有知识库')
     wrapper.unmount()
   })
+
+  it('知识库里没有相关内容时如实说明', async () => {
+    const store = useChatStore()
+    store.streaming = true
+    store.streamingContent = '我不太确定'
+    store.sources = []
+    store.sourcesReceived = true
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('知识库中没有找到相关内容')
+    wrapper.unmount()
+  })
 })

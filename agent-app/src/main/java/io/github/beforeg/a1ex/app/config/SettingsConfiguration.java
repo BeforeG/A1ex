@@ -7,6 +7,7 @@ import io.github.beforeg.a1ex.infra.config.DataDirectoryMover;
 import io.github.beforeg.a1ex.infra.config.WorkspaceValidator;
 import io.github.beforeg.a1ex.infra.model.ModelConnectionTester;
 import io.github.beforeg.a1ex.infra.security.ApiKeyStore;
+import io.github.beforeg.a1ex.infra.settings.KnowledgeSettings;
 import io.github.beforeg.a1ex.infra.settings.SettingsRepository;
 import io.github.beforeg.a1ex.infra.settings.WorkspaceStore;
 import java.nio.file.Path;
@@ -21,6 +22,11 @@ public class SettingsConfiguration {
     @Bean
     public SettingsRepository settingsRepository(DataSource dataSource) {
         return new SettingsRepository(dataSource);
+    }
+
+    @Bean
+    public KnowledgeSettings knowledgeSettings(SettingsRepository settingsRepository) {
+        return new KnowledgeSettings(settingsRepository);
     }
 
     @Bean

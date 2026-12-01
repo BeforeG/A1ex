@@ -50,6 +50,8 @@ export const useChatStore = defineStore('chat', () => {
 
   /** 本轮回答用到的知识库资料（来源引用）。 */
   const sources = ref<SourceSnippet[]>([])
+  /** 本轮是否收到过后端的 sources 事件；收到但列表为空表示知识库里没有相关内容。 */
+  const sourcesReceived = ref(false)
 
   const current = computed(
     () => conversations.value.find((item) => item.id === currentId.value) ?? null,
@@ -67,6 +69,7 @@ export const useChatStore = defineStore('chat', () => {
     currentId.value = id
     error.value = null
     sources.value = []
+    sourcesReceived.value = false
     await loadMessages()
   }
 
@@ -139,6 +142,7 @@ export const useChatStore = defineStore('chat', () => {
     streamingThinking.value = ''
     toolSteps.value = []
     sources.value = []
+    sourcesReceived.value = false
     pendingApproval.value = null
 
     // 先把用户消息显示出来，不用等后端返回
@@ -199,6 +203,7 @@ export const useChatStore = defineStore('chat', () => {
         },
         onSources: (payload) => {
           sources.value = payload.snippets
+          sourcesReceived.value = true
         },
         onError: (message) => {
           error.value = message
@@ -262,6 +267,7 @@ export const useChatStore = defineStore('chat', () => {
     toolSteps,
     pendingApproval,
     sources,
+    sourcesReceived,
     loadConversations,
     loadMessages,
     select,

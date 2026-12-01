@@ -155,6 +155,16 @@ const lastAssistantId = computed(() => {
             "
             :snippets="chat.sources"
           />
+          <div
+            v-else-if="
+              message.role === 'ASSISTANT' &&
+              message.id === lastAssistantId &&
+              chat.sourcesReceived
+            "
+            class="knowledge-empty"
+          >
+            知识库中没有找到相关内容
+          </div>
           <el-tag v-if="message.status === 'partial'" size="small" type="warning">已中断</el-tag>
         </div>
 
@@ -178,6 +188,9 @@ const lastAssistantId = computed(() => {
             </el-collapse-item>
           </el-collapse>
           <SourceList v-if="chat.sources.length > 0" :snippets="chat.sources" />
+          <div v-else-if="chat.sourcesReceived" class="knowledge-empty">
+            知识库中没有找到相关内容
+          </div>
           <div class="markdown" v-html="renderMarkdown(chat.streamingContent)"></div>
           <el-tag v-if="chat.stopped" size="small" type="warning">已停止</el-tag>
         </div>
@@ -321,6 +334,12 @@ const lastAssistantId = computed(() => {
 
 .thinking {
   margin-bottom: 6px;
+}
+
+.knowledge-empty {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #909399;
 }
 
 .thinking-text {

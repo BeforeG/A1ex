@@ -24,6 +24,7 @@ import io.github.beforeg.a1ex.core.tool.ToolGate;
 import io.github.beforeg.a1ex.core.tool.ToolPreview;
 import io.github.beforeg.a1ex.core.tool.ToolRegistry;
 import io.github.beforeg.a1ex.infra.conversation.MessageRepository;
+import io.github.beforeg.a1ex.infra.settings.KnowledgeSettings;
 import io.github.beforeg.a1ex.infra.tool.ToolAuditRepository;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -78,6 +79,7 @@ public class ChatService {
     private final ToolApprovalService approvals;
     private final ToolAuditRepository audit;
     private final KnowledgeRetriever knowledgeRetriever;
+    private final KnowledgeSettings knowledgeSettings;
     private final Map<String, ChatRun> runs = new ConcurrentHashMap<>();
 
     public ChatService(
@@ -88,7 +90,8 @@ public class ChatService {
             PermissionPolicy permissionPolicy,
             ToolApprovalService approvals,
             ToolAuditRepository audit,
-            KnowledgeRetriever knowledgeRetriever) {
+            KnowledgeRetriever knowledgeRetriever,
+            KnowledgeSettings knowledgeSettings) {
         this.conversations = conversations;
         this.messages = messages;
         this.resolver = resolver;
@@ -97,6 +100,7 @@ public class ChatService {
         this.approvals = approvals;
         this.audit = audit;
         this.knowledgeRetriever = knowledgeRetriever;
+        this.knowledgeSettings = knowledgeSettings;
     }
 
     /**
@@ -235,9 +239,13 @@ public class ChatService {
     /**
      * 用最新一条用户消息检索知识库，把资料插到系统提示后面，并把来源发给前端。
      *
-     * <p>检索失败不影响对话：记一条警告，当作知识库为空继续回答。
+     * <p>总开关关掉时完全不检索、不发事件；开着但没找到资料时发一个空的 {@code sources} 事件， 让界面如实告诉用户「知识库中没有找到相关内容」。
+     * 检索失败不影响对话：记一条警告，当作没有资料继续回答。
      */
     private void injectKnowledge(ChatRun run, List<ChatMessage> context) {
+        if (!knowledgeSettings.isEnabled()) {
+            return;
+        }
         List<KnowledgeRetriever.Snippet> snippets;
         try {
             snippets = knowledgeRetriever.retrieve(run.userContent);
@@ -246,6 +254,7 @@ public class ChatService {
             return;
         }
         if (snippets.isEmpty()) {
+            send(run, "sources", Map.of("snippets", List.of()));
             return;
         }
         int position = 0;

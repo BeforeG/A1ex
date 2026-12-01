@@ -14,6 +14,7 @@ import io.github.beforeg.a1ex.infra.knowledge.EmbeddingIndex;
 import io.github.beforeg.a1ex.infra.knowledge.TextEmbedder;
 import io.github.beforeg.a1ex.infra.model.DeepSeekModelProvider;
 import io.github.beforeg.a1ex.infra.security.ApiKeyStore;
+import io.github.beforeg.a1ex.infra.settings.KnowledgeSettings;
 import io.github.beforeg.a1ex.infra.settings.SettingsRepository;
 import io.github.beforeg.a1ex.infra.settings.WorkspaceStore;
 import io.github.beforeg.a1ex.infra.tool.CurrentTimeTool;
@@ -102,7 +103,8 @@ public class ChatConfiguration {
             PermissionPolicy permissionPolicy,
             ToolApprovalService toolApprovalService,
             ToolAuditRepository toolAuditRepository,
-            KnowledgeRetriever knowledgeRetriever) {
+            KnowledgeRetriever knowledgeRetriever,
+            KnowledgeSettings knowledgeSettings) {
         return new ChatService(
                 conversationService,
                 messageRepository,
@@ -111,6 +113,7 @@ public class ChatConfiguration {
                 permissionPolicy,
                 toolApprovalService,
                 toolAuditRepository,
-                knowledgeRetriever);
+                knowledgeRetriever,
+                knowledgeSettings);
     }
 }

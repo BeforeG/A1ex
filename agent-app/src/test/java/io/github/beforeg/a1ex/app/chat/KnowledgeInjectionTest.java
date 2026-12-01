@@ -12,6 +12,7 @@ import io.github.beforeg.a1ex.infra.knowledge.EmbeddedChunk;
 import io.github.beforeg.a1ex.infra.knowledge.KnowledgeIndex;
 import io.github.beforeg.a1ex.infra.knowledge.TextEmbedder;
 import io.github.beforeg.a1ex.infra.security.ApiKeyStore;
+import io.github.beforeg.a1ex.infra.settings.KnowledgeSettings;
 import io.github.beforeg.a1ex.infra.settings.SettingsKeys;
 import io.github.beforeg.a1ex.infra.settings.SettingsRepository;
 import java.io.IOException;
@@ -33,7 +34,10 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -45,6 +49,7 @@ import org.springframework.test.context.DynamicPropertySource;
 
 /** 知识库注入的端到端测试：导入资料后提问，资料出现在给模型的系统提示里，并作为 sources 事件发给前端。 */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 @DisplayName("知识库注入")
 class KnowledgeInjectionTest {
 
@@ -61,6 +66,7 @@ class KnowledgeInjectionTest {
     @Autowired private ApiKeyStore apiKeyStore;
     @Autowired private DocumentRepository documents;
     @Autowired private KnowledgeIndex knowledgeIndex;
+    @Autowired private KnowledgeSettings knowledgeSettings;
     @Autowired private DataDirectory dataDirectory;
 
     /** 用假嵌入代替 ONNX 模型：所有文本都得到同一个向量，相似度恒为 1，方便断言注入内容。 */
@@ -137,6 +143,7 @@ class KnowledgeInjectionTest {
                 "http://127.0.0.1:" + MODEL_SERVER.getAddress().getPort());
         settings.put(SettingsKeys.MODEL_NAME, "deepseek-flash");
         apiKeyStore.write("sk-test-key");
+        knowledgeSettings.setEnabled(true);
         REQUESTS.clear();
     }
 
@@ -157,6 +164,7 @@ class KnowledgeInjectionTest {
     }
 
     @Test
+    @Order(1)
     @DisplayName("导入的资料被检索到：模型上下文里有资料，前端收到 sources 事件")
     void injectsKnowledgeAndSendsSources() throws Exception {
         String file = dataDirectory.filesDir().resolve("产品说明.md").toString();
@@ -170,13 +178,60 @@ class KnowledgeInjectionTest {
                         20,
                         "sha-injection-test",
                         List.of(new EmbeddedChunk("A1ex 支持私有知识库", new float[] {1f, 0f})));
-        knowledgeIndex.documentImported(
-                document.id(),
-                document.title(),
-                List.of(new EmbeddedChunk("A1ex 支持私有知识库", new float[] {1f, 0f})));
+        try {
+            knowledgeIndex.documentImported(
+                    document.id(),
+                    document.title(),
+                    List.of(new EmbeddedChunk("A1ex 支持私有知识库", new float[] {1f, 0f})));
+
+            String cookie = sessionCookie();
+            var conversation = conversations.create("知识库注入测试");
+            List<SseEvent> events = streamChat(conversation.id(), "A1ex 的知识库怎么用？", cookie);
+
+            SseEvent sources =
+                    events.stream()
+                            .filter(event -> "sources".equals(event.name()))
+                            .findFirst()
+                            .orElseThrow(() -> new AssertionError("没有收到 sources 事件：" + events));
+            assertThat(sources.data())
+                    .contains("\"title\":\"产品说明\"")
+                    .contains("\"index\":1")
+                    .contains("A1ex 支持私有知识库");
+
+            assertThat(REQUESTS).hasSize(1);
+            String modelRequest = REQUESTS.get(0);
+            assertThat(modelRequest)
+                    .contains("以下是用户知识库中检索到的资料")
+                    .contains("[1] 标题：产品说明")
+                    .contains("A1ex 支持私有知识库")
+                    .contains("不要编造");
+        } finally {
+            documents.delete(document.id());
+            knowledgeIndex.documentDeleted(document.id());
+        }
+    }
+
+    @Test
+    @Order(2)
+    @DisplayName("总开关关掉后不检索：没有 sources 事件，提示里也没有资料")
+    void disabledSwitchSkipsRetrieval() throws Exception {
+        knowledgeSettings.setEnabled(false);
 
         String cookie = sessionCookie();
-        var conversation = conversations.create("知识库注入测试");
+        var conversation = conversations.create("关闭知识库");
+        List<SseEvent> events = streamChat(conversation.id(), "A1ex 的知识库怎么用？", cookie);
+
+        assertThat(events).extracting(SseEvent::name).doesNotContain("sources");
+        assertThat(REQUESTS).hasSize(1);
+        assertThat(REQUESTS.get(0)).doesNotContain("以下是用户知识库中检索到的资料");
+    }
+
+    @Test
+    @Order(3)
+    @DisplayName("开着但知识库为空时发空的 sources 事件，让界面如实说明")
+    void emptyKnowledgeSendsEmptySources() throws Exception {
+        String cookie = sessionCookie();
+        var conversation = conversations.create("空知识库");
         List<SseEvent> events = streamChat(conversation.id(), "A1ex 的知识库怎么用？", cookie);
 
         SseEvent sources =
@@ -184,18 +239,8 @@ class KnowledgeInjectionTest {
                         .filter(event -> "sources".equals(event.name()))
                         .findFirst()
                         .orElseThrow(() -> new AssertionError("没有收到 sources 事件：" + events));
-        assertThat(sources.data())
-                .contains("\"title\":\"产品说明\"")
-                .contains("\"index\":1")
-                .contains("A1ex 支持私有知识库");
-
-        assertThat(REQUESTS).hasSize(1);
-        String modelRequest = REQUESTS.get(0);
-        assertThat(modelRequest)
-                .contains("以下是用户知识库中检索到的资料")
-                .contains("[1] 标题：产品说明")
-                .contains("A1ex 支持私有知识库")
-                .contains("不要编造");
+        assertThat(sources.data()).contains("\"snippets\":[]");
+        assertThat(REQUESTS.get(0)).doesNotContain("以下是用户知识库中检索到的资料");
     }
 
     private record SseEvent(String name, String data) {}

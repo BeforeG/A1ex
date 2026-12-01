@@ -14,6 +14,7 @@ const isActive = (name: string) => route.name === name
       <nav class="nav">
         <RouterLink :class="{ active: isActive('home') }" to="/">首页</RouterLink>
         <RouterLink :class="{ active: isActive('chat') }" to="/chat">对话</RouterLink>
+        <RouterLink :class="{ active: isActive('knowledge') }" to="/knowledge">知识库</RouterLink>
         <RouterLink :class="{ active: isActive('settings') }" to="/settings">设置</RouterLink>
       </nav>
     </el-header>
