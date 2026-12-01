@@ -1,6 +1,7 @@
 package io.github.beforeg.a1ex.app.config;
 
 import io.github.beforeg.a1ex.app.chat.ChatService;
+import io.github.beforeg.a1ex.app.chat.KnowledgeRetriever;
 import io.github.beforeg.a1ex.app.chat.ModelSettingsResolver;
 import io.github.beforeg.a1ex.app.conversation.ConversationService;
 import io.github.beforeg.a1ex.app.tool.ToolApprovalService;
@@ -9,6 +10,8 @@ import io.github.beforeg.a1ex.core.tool.PermissionPolicy;
 import io.github.beforeg.a1ex.core.tool.ToolRegistry;
 import io.github.beforeg.a1ex.infra.config.DataDirectory;
 import io.github.beforeg.a1ex.infra.conversation.MessageRepository;
+import io.github.beforeg.a1ex.infra.knowledge.EmbeddingIndex;
+import io.github.beforeg.a1ex.infra.knowledge.TextEmbedder;
 import io.github.beforeg.a1ex.infra.model.DeepSeekModelProvider;
 import io.github.beforeg.a1ex.infra.security.ApiKeyStore;
 import io.github.beforeg.a1ex.infra.settings.SettingsRepository;
@@ -83,6 +86,13 @@ public class ChatConfiguration {
         return new ToolAuditRepository(dataSource);
     }
 
+    /** 知识库检索：问题向量在内存索引里找资料，注入到对话的系统提示里。 */
+    @Bean
+    public KnowledgeRetriever knowledgeRetriever(
+            EmbeddingIndex embeddingIndex, TextEmbedder textEmbedder) {
+        return new KnowledgeRetriever(embeddingIndex, textEmbedder);
+    }
+
     @Bean
     public ChatService chatService(
             ConversationService conversationService,
@@ -91,7 +101,8 @@ public class ChatConfiguration {
             ToolRegistry toolRegistry,
             PermissionPolicy permissionPolicy,
             ToolApprovalService toolApprovalService,
-            ToolAuditRepository toolAuditRepository) {
+            ToolAuditRepository toolAuditRepository,
+            KnowledgeRetriever knowledgeRetriever) {
         return new ChatService(
                 conversationService,
                 messageRepository,
@@ -99,6 +110,7 @@ public class ChatConfiguration {
                 toolRegistry,
                 permissionPolicy,
                 toolApprovalService,
-                toolAuditRepository);
+                toolAuditRepository,
+                knowledgeRetriever);
     }
 }

@@ -96,4 +96,28 @@ describe('ChatView 工具确认弹窗', () => {
     expect(approveMock).toHaveBeenCalledWith('req-2', false)
     wrapper.unmount()
   })
+
+  it('回答下方显示参考资料编号与标题', async () => {
+    const store = useChatStore()
+    store.streaming = true
+    store.streamingContent = '根据资料，A1ex 支持私有知识库'
+    store.sources = [
+      {
+        index: 1,
+        documentId: 'd1',
+        title: '产品说明',
+        preview: 'A1ex 支持私有知识库',
+        score: 0.81,
+      },
+    ]
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('参考资料')
+    expect(wrapper.text()).toContain('[1]')
+    expect(wrapper.text()).toContain('产品说明')
+    expect(wrapper.text()).toContain('A1ex 支持私有知识库')
+    wrapper.unmount()
+  })
 })

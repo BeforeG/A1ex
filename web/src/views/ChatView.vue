@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 
 import type { ApprovalPayload } from '@/api/chat'
+import SourceList from '@/components/SourceList.vue'
 import { useChatStore } from '@/stores/chat'
 import { renderMarkdown } from '@/utils/markdown'
 
@@ -100,6 +101,16 @@ function diffClass(line: string): string {
 const visibleMessages = computed(() =>
   chat.messages.filter((message) => message.role === 'USER' || message.role === 'ASSISTANT'),
 )
+
+/** 最后一条助手消息：来源引用挂在这条消息下面，历史消息重新加载后仍能看到。 */
+const lastAssistantId = computed(() => {
+  for (let index = visibleMessages.value.length - 1; index >= 0; index--) {
+    if (visibleMessages.value[index]!.role === 'ASSISTANT') {
+      return visibleMessages.value[index]!.id
+    }
+  }
+  return null
+})
 </script>
 
 <template>
@@ -136,6 +147,14 @@ const visibleMessages = computed(() =>
           </el-collapse>
           <!-- 渲染前已经过 DOMPurify 清洗（见 utils/markdown.ts） -->
           <div class="markdown" v-html="renderMarkdown(message.content)"></div>
+          <SourceList
+            v-if="
+              message.role === 'ASSISTANT' &&
+              message.id === lastAssistantId &&
+              chat.sources.length > 0
+            "
+            :snippets="chat.sources"
+          />
           <el-tag v-if="message.status === 'partial'" size="small" type="warning">已中断</el-tag>
         </div>
 
@@ -158,6 +177,7 @@ const visibleMessages = computed(() =>
               <pre class="thinking-text">{{ chat.streamingThinking }}</pre>
             </el-collapse-item>
           </el-collapse>
+          <SourceList v-if="chat.sources.length > 0" :snippets="chat.sources" />
           <div class="markdown" v-html="renderMarkdown(chat.streamingContent)"></div>
           <el-tag v-if="chat.stopped" size="small" type="warning">已停止</el-tag>
         </div>

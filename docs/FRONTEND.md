@@ -91,6 +91,18 @@ Vue 用「响应式」代替手动刷新界面：**只要改了 `ref`/`computed`
 
 工具过程目前只在「本轮流式回答」里显示，重新打开历史对话看不到（还没落库，见 `docs/PROGRESS.md` 的 M3-5 遗留项）。
 
+## 来源引用（M4-3）
+
+当知识库里有相关内容时，后端回答前会先检索资料，并把用到的资料作为 SSE 事件推给前端：
+
+1. 后端发 `sources` 事件，内容是 `{ snippets: [{ index, documentId, title, preview, score }] }`。`index` 是编号，和回答里出现的 `[1]`、`[2]` 对应；`preview` 是正文前 120 字。
+2. `api/chat.ts` 把事件交给 `onSources`；`stores/chat.ts` 存进 `sources`（切换会话或发新消息时清空）。
+3. `ChatView.vue` 用 `components/SourceList.vue` 渲染「参考资料」列表：编号、标题、正文开头。流式回答时显示在回答上方；回答结束后挂在最后一条助手消息下面。
+
+用 Java 类比：`SourceList.vue` 是一个只接收 `List<Snippet>` 的展示组件（相当于一个 `record` 加 `toString()`），它不请求数据、不改状态；数据由 store 统一持有，和工具调用那套是同一个模式。后端在 `KnowledgeRetriever.systemPrompt()` 里把同一条资料写进系统提示，编号两边一致，所以模型写的 `[1]` 和界面上的 `[1]` 指向同一段。
+
+说明：来源只随本次回答下发，没有写进消息表，所以重新打开历史对话不会显示来源（和工具过程一样，等 M6-2 一起补持久化）。
+
 ## 怎么跑
 
 ```bash

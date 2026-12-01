@@ -30,8 +30,23 @@ export interface StreamHandlers {
   onToolRequest?: (payload: ToolRequestPayload) => void
   onApprovalRequired?: (payload: ApprovalPayload) => void
   onToolResult?: (payload: ToolResultPayload) => void
+  onSources?: (payload: SourcesPayload) => void
   onError?: (message: string, retryable: boolean) => void
   onDone?: (payload: { messageId: string; status: string; cancelled: boolean }) => void
+}
+
+/** 知识库检索到的一条资料，用来在回答下方标注来源。 */
+export interface SourceSnippet {
+  index: number
+  documentId: string
+  title: string
+  preview: string
+  score: number
+}
+
+/** 本轮回答用到的资料来源。 */
+export interface SourcesPayload {
+  snippets: SourceSnippet[]
 }
 
 /** 工具执行前的预览，确认弹窗用它说明「改什么、改哪个文件」。 */
@@ -166,6 +181,8 @@ export async function streamChat(
       handlers.onApprovalRequired?.(payload as ApprovalPayload)
     } else if (eventName === 'tool_result') {
       handlers.onToolResult?.(payload as ToolResultPayload)
+    } else if (eventName === 'sources') {
+      handlers.onSources?.(payload as SourcesPayload)
     } else if (eventName === 'error') {
       const error = payload as { message?: string; retryable?: boolean }
       handlers.onError?.(error.message ?? '未知错误', Boolean(error.retryable))
