@@ -1,16 +1,20 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 
 import HomeView from '@/views/HomeView.vue'
+import SettingsView from '@/views/SettingsView.vue'
 
 /**
  * 路由表。
  *
- * 用 hash 模式（地址形如 /#/chat）：刷新和直达深层页面时不需要后端做转发配置，
+ * 用 hash 模式（地址形如 /#/settings）：刷新和直达深层页面时不需要后端做转发配置，
  * 对本地单用户应用足够了。以后要加页面就在这里加一条路由。
  */
 const router = createRouter({
   history: createWebHashHistory(),
-  routes: [{ path: '/', name: 'home', component: HomeView }],
+  routes: [
+    { path: '/', name: 'home', component: HomeView },
+    { path: '/settings', name: 'settings', component: SettingsView },
+  ],
 })
 
 export default router

@@ -9,3 +9,9 @@ spring:
 
 a1ex:
   version: ${project.version}
+
+logging:
+  level:
+    root: INFO
+    # Flyway 的迁移日志走 JUL→SLF4J，日常只留警告，避免启动日志刷屏
+    org.flywaydb: WARN

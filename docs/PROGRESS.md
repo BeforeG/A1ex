@@ -115,3 +115,13 @@
 1. **推送凭据**：2026-12-01 已用 `gh auth login` 完成（账号 `BeforeG`，令牌含 `repo` + `workflow`），`git push` 可直接用；代理 `127.0.0.1:7897` 已在 git 配置里，gh 需要 `HTTPS_PROXY` 环境变量。
 2. **待作者补充项按默认值执行**（2026-12-01 作者确认）：邮件与日历不进首版（以后通过 MCP 接入）；界面语言中文并预留多语言；暂不做联网搜索工具；README 的 “like muse” 按任务书功能范围理解，不额外对标。
 3. **CI 尚未在 GitHub 上真实跑过**：M0-4 的 `ci.yml` 已用 `actionlint` 校验，各步骤命令已在本机 Windows 上跑通，但首次运行结果需要作者推送后确认。
+
+## M1-4 说明
+
+- 设置页（`web/src/views/SettingsView.vue`）分四块：模型、API Key、数据目录、工作区；首页在没有 Key 时显示「去设置」提示。
+- 后端接口都在 `/api/settings` 下（需要会话 Cookie）：读写模型、保存/删除 Key（响应只有掩码）、测试连接、工作区增删、更换数据目录、目录浏览。参数错误统一返回 400 + 中文 `message`。
+- Key 存 `%USERPROFILE%\.a1ex\secrets.json`：先按 POSIX 600 / ACL 收紧（删掉 Everyone、Users、Authenticated Users 这类宽泛授权，保留 SYSTEM、Administrators 与当前用户；Administrators/SYSTEM 可读是 NTFS 固有行为，已写进文档）。
+  - 踩坑：最初把 ACL 改写成「只剩 owner」，本机进程用的是受限令牌（靠 `CodexSandboxUsers` 授权），结果应用自己读不了 Key；改为「删除宽泛授权、保留其余继承项」后正常。
+- 测试连接用 `GET <baseUrl>/models`，把结果分成 `OK` / `MISSING_KEY` / `INVALID_KEY`（401/403）/ `NETWORK`（DNS、拒绝连接、超时、TLS）/ `SERVER`（其他状态码），界面据此给不同提示。
+- 目录浏览由后端提供（网页拿不到本地绝对路径），也允许手填；工作区校验拒绝配置目录、数据目录及其子目录，也拒绝把两者包在工作区里。
+- 测试：`agent-infra` 从 34 到 58 个（配置读写、工作区持久化与损坏容错、Key 存储与 ACL、连接测试五种分类、工作区校验），`agent-app` 从 19 到 29 个（设置接口 10 个，含 401、掩码、400、工作区拒绝、换目录写 bootstrap.json），前端 16 个（设置 store 7 个、设置页 2 个、首页 3 个）。
