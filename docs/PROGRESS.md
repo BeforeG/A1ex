@@ -1,0 +1,51 @@
+# 进度
+
+> 新会话先读本文件与 `AGENTS.md`，再读 `Personal Agent 开发计划.md`。
+> 更新时间：2026-12-01
+
+## 里程碑总览
+
+| 里程碑 | 版本 | 内容 | 状态 |
+| --- | --- | --- | --- |
+| M0 | v0.0.1 | 工程骨架与 CI | 进行中 |
+| M1 | v0.1.0 | 配置与基础设施 | 未开始 |
+| M2 | v0.2.0 | 对话与流式输出 | 未开始 |
+| M3 | v0.3.0 | 工具调用与确认 | 未开始 |
+| M4 | v0.4.0 | 私有知识库 | 未开始 |
+| M5 | v0.5.0 | 长期记忆与画像 | 未开始 |
+| M6 | v0.6.0 | 规划与多步执行 | 未开始 |
+| M7 | v0.7.0 | 定时任务与图片输入 | 未开始 |
+| M8 | v1.0.0 | 打磨与正式发布 | 未开始 |
+
+## M0 任务
+
+| 编号 | 任务 | 状态 |
+| --- | --- | --- |
+| M0-1 | 克隆现有仓库并补充 README、`.gitattributes`、`.gitignore`、`AGENTS.md`、进度文件 | 进行中 |
+| M0-2 | Maven 多模块、Wrapper、BOM、Spotless | 未开始 |
+| M0-3 | Vue 工程、ESLint、Vitest，接入 Maven 打包 | 未开始 |
+| M0-4 | `ci.yml` | 未开始 |
+
+## 已完成
+
+_（暂无）_
+
+## 进行中
+
+- **M0-1**：克隆 `BeforeG/A1ex`（初始提交 `b595258`，含 MIT LICENSE 与 README），补充仓库文档与忽略规则。
+
+## 版本核对记录（开工时查证）
+
+| 依赖 | 选定版本 | 依据 |
+| --- | --- | --- |
+| JDK | 21（LTS） | 本机 `21.0.12.1` |
+| Spring Boot | 4.2.0 | Maven Central `spring-boot-dependencies` 最新稳定版（4.3.x 未发布） |
+| LangChain4j | 1.24.1（`langchain4j-bom`） | Maven Central 最新；与计划基线一致 |
+| Maven | 3.10.2 | Maven Central 最新稳定版 |
+| Node.js | 26.x LTS | nodejs.org `index.json` 最新 LTS（Lithium） |
+
+## 遗留问题
+
+1. **推送到 GitHub 需要作者提供凭据**：本机 `gh` 未登录、SSH 公钥未被 GitHub 接受，只能本地提交。
+2. **待作者补充项**（不阻塞 M0）：邮件与日历是否进首版；界面语言（默认中文）；是否做联网搜索工具；README 中 “like muse” 的具体含义。
+3. **CI 尚未建立**：M0-4 之前 `./mvnw verify` 只能在本机验证。

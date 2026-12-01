@@ -1,0 +1,43 @@
+# 默认按文本处理并在仓库内使用 LF，检出到 Windows 时按需转换
+* text=auto eol=lf
+
+# Windows 脚本必须是 CRLF，否则 cmd 解析会出问题
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+# 明确文本类型
+*.java text
+*.kt text
+*.xml text
+*.yml text
+*.yaml text
+*.json text
+*.ts text
+*.vue text
+*.css text
+*.md text
+*.sql text
+*.properties text
+*.sh text eol=lf
+mvnw text eol=lf
+*Dockerfile* text
+
+# 二进制
+*.jar binary
+*.zip binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.docx binary
+*.xlsx binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+
+# 语言与统计
+*.md linguist-documentation
+docs/** linguist-documentation

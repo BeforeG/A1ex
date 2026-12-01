@@ -1,0 +1,67 @@
+# AGENTS.md
+
+本文件约束所有在本仓库工作的 AI 代理与新协作者。新会话先读本文件与 `docs/PROGRESS.md`，再读 `Personal Agent 开发计划.md`（项目任务书）。
+
+## 工作规则
+
+1. 每次只做一个任务编号（如 M0-2）。动手前先说明要改哪些文件，再写代码和测试。
+2. 本地 `./mvnw verify` 通过后才能提交。不许删除、跳过或放宽测试来让构建通过。
+3. 依赖版本以 `pom.xml` 为准。LangChain4j 的 API 要对照[官方文档](https://docs.langchain4j.dev/llms.txt)，不要使用旧的 `ChatLanguageModel`。
+4. 密钥不得进入代码、日志、测试数据或 Git。
+5. 不新增任务书范围外的功能和框架。需要偏离时，先提出理由并等确认。
+6. 维护 `docs/PROGRESS.md`（已完成、进行中、遗留问题）和本文件，新会话先读这两个文件。
+7. 遇到编译或接口问题，贴出报错和查证依据，不要猜。
+8. 每个里程碑结束后停下，等项目作者验收。里程碑验收后才能打标签。
+9. 前端代码要简单直白（作者熟悉 Java、不懂 Vue）；每个前端 PR 用中文说明改了什么、数据怎么流动，必要时用 Java 概念类比。
+
+## 仓库结构
+
+```text
+agent-core/   领域模型、Agent 循环、工具接口、权限策略（不依赖 Web）
+agent-infra/  SQLite、模型工厂、嵌入、文件与网页工具、调度
+agent-app/    Spring Boot 启动、REST、SSE、安全过滤、打包
+web/          Vue 3 + TypeScript + Vite + Pinia + Element Plus
+docs/         架构、进度、前端导读、用户手册
+```
+
+调用方向：网页 → `agent-app` → `agent-core`；`agent-infra` 实现 `agent-core` 定义的接口。`agent-core` 不得依赖 Spring Web、SQLite 或任何具体模型厂商的类。
+
+## 构建与检查命令
+
+本机未安装 Maven 时用仓库自带的 Wrapper（`./mvnw`，Windows 上是 `mvnw.cmd`）。
+
+| 目的 | 命令 |
+| --- | --- |
+| 全量构建（编译 + 测试 + 前端构建 + 打包） | `./mvnw verify` |
+| 只跑后端测试 | `./mvnw -pl agent-core,agent-infra,agent-app test` |
+| 格式化 / 校验格式 | `./mvnw spotless:apply` / `./mvnw spotless:check` |
+| 覆盖率报告 | `./mvnw -pl agent-core verify`（报告在 `agent-core/target/site/jacoco/`） |
+| 运行应用 | `./mvnw -pl agent-app spring-boot:run` |
+| 前端开发服务器 | `cd web && npm run dev` |
+| 前端检查与测试 | `cd web && npm run lint && npm run test` |
+
+## 测试分层
+
+| 层 | 工具 | 覆盖内容 |
+| --- | --- | --- |
+| 单元 | JUnit 5、AssertJ、Mockito | Agent 循环、权限、裁剪、路径防护 |
+| 集成 | Spring Boot Test、MockMvc、临时 SQLite | 接口、SSE、迁移、调度 |
+| 模型协议 | WireMock 模拟流式接口 | 工具调用、思考回传、400、429、超时、断流 |
+| 前端 | Vitest、Vue Test Utils | 状态管理、事件处理、确认弹窗 |
+| 端到端 | Playwright 与假模型 | 配置、对话、确认工具、知识库问答 |
+| 真实接口 | JUnit 标签 `live`，手动触发 | DeepSeek 冒烟测试，控制用量 |
+
+日常 CI 不调用真实模型。`agent-core` 行覆盖率不低于 80%（JaCoCo），安全模块的每个拒绝分支都要有测试。
+
+## Git 规范
+
+- 分支：`feat/M2-3-sse-stream`、`fix/...`、`chore/M0-1-repo-bootstrap`；每个任务一个分支、一个 PR。
+- 提交用 Conventional Commits 并带任务编号，例如 `feat(chat): M2-3 支持停止生成`。
+- 一个任务可多次小提交，每次都能编译。禁止强推 `main`。
+- 密钥扫描开启；提交前自查 `git diff` 中不含 Key、令牌、真实路径下的个人数据。
+
+## 编码约定
+
+- Java 21，UTF-8；4 空格缩进；由 Spotless（google-java-format AOSP 风格）统一格式化，不要手工对齐。
+- 前端统一 `<script setup lang="ts">`，优先用 Element Plus 现成组件，少写自定义样式。
+- 中文用于界面文案、文档与提交说明；代码标识符用英文。
