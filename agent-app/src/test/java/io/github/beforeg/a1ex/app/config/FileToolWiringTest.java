@@ -49,7 +49,8 @@ class FileToolWiringTest {
                                     "read_file",
                                     "search_files",
                                     "write_file",
-                                    "delete_file");
+                                    "delete_file",
+                                    "fetch_web_page");
 
                     WorkspaceFileService files = context.getBean(WorkspaceFileService.class);
                     assertThatThrownBy(() -> files.list(null)).hasMessageContaining("还没有设置工作区");
