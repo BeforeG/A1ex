@@ -98,6 +98,8 @@
           <configuration>
             <!-- 真实接口测试统一打 live 标签，日常构建不跑 -->
             <excludedGroups>live</excludedGroups>
+            <!-- 测试输出写进 target/surefire-reports，避免把日志刷到构建日志里 -->
+            <redirectTestOutputToFile>true</redirectTestOutputToFile>
             <argLine>@{argLine} -Dfile.encoding=UTF-8</argLine>
           </configuration>
         </plugin>
