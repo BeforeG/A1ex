@@ -89,6 +89,14 @@ class KnowledgeApiTest {
         assertThat(documents.body()).contains("笔记").contains("\"chunkCount\":1");
         String documentId = extract(documents.body(), "id");
 
+        // 向量已随导入落库并载入内存索引，用的是本地 bge-small-zh-v1.5（512 维）
+        assertThat(get(cookie, "/api/knowledge/status").body())
+                .contains("\"documents\":1")
+                .contains("\"chunks\":1")
+                .contains("\"indexedChunks\":1")
+                .contains("\"chunksWithoutEmbedding\":0")
+                .contains("\"dimension\":512");
+
         HttpResponse<String> deleted =
                 client.send(
                         HttpRequest.newBuilder(uri("/api/knowledge/documents/" + documentId))
@@ -97,9 +105,13 @@ class KnowledgeApiTest {
                                 .build(),
                         HttpResponse.BodyHandlers.ofString());
         assertThat(deleted.statusCode()).isEqualTo(200);
-        assertThat(deleted.body()).contains("\"deleted\":true");
+        assertThat(deleted.body()).contains("\"deleted\":true").contains("\"removedChunks\":1");
 
         assertThat(get(cookie, "/api/knowledge/documents").body()).contains("[]");
+        assertThat(get(cookie, "/api/knowledge/status").body())
+                .contains("\"documents\":0")
+                .contains("\"chunks\":0")
+                .contains("\"indexedChunks\":0");
     }
 
     @Test

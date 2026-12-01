@@ -105,6 +105,7 @@
 | Spring Boot | 4.2.0 | Maven Central `spring-boot-dependencies` 最新稳定版（4.3.x 未发布） |
 | LangChain4j | 1.24.1（`langchain4j-bom`） | Maven Central 最新；与计划基线一致 |
 | Apache Tika | 3.4.0 | Maven Central 最新稳定版（4.0.0 还是 alpha） |
+| bge-small-zh-v1.5 量化模型 | `langchain4j-embeddings-bge-small-zh-v15-q` 1.24.1-beta34 | 与 `langchain4j-bom` 1.24.1 配套的 beta 版本；量化模型 16 MB，离线可用 |
 | Maven | 3.10.2 | Maven Central 最新稳定版 |
 | Node.js | 26.x LTS | nodejs.org `index.json` 最新 LTS（Lithium），M0-3 由 `frontend-maven-plugin` 下载 |
 | spotless-maven-plugin | 3.12.0 | Maven Central 最新 |
@@ -189,7 +190,7 @@
 | 编号 | 任务 | 状态 |
 | --- | --- | --- |
 | M4-1 | 导入、解析、切块、去重、进度 | 已完成（PR #24） |
-| M4-2 | 本地嵌入、向量落库、启动载入 | 未开始 |
+| M4-2 | 本地嵌入、向量落库、启动载入 | 已完成（见下） |
 | M4-3 | 检索、注入、来源引用 | 未开始 |
 | M4-4 | 知识库页面与开关 | 未开始 |
 | M4-5 | 发布流程与 Windows 打包，界面提供「退出应用」 | 未开始 |
@@ -203,4 +204,16 @@
 - 进度：`KnowledgeImportService` 后台线程逐个处理文件，内存里保留最近 20 个任务；坏文件只记该文件的失败，不影响同批其它文件。
 - 接口：`POST /api/knowledge/import`（multipart，字段 `files`）→ `{jobId,total}`；`GET /api/knowledge/import/{jobId}` 轮询进度；`GET /api/knowledge/documents`；`DELETE /api/knowledge/documents/{id}`。上传副本存到数据目录 `files/imports/`，文件名加 UUID 前缀。
 - 测试：格式 2、切块 5、解析 7（TXT/Markdown/真实 PDF/真实 DOCX/空文件/坏 PDF/超大文件）、存储 4（去重、级联删除）、导入 3（混合批次、重复跳过、任务不存在）、接口 2（上传→进度→列表→删除；不支持的文件只记失败）。
-- 已知限制：PDF 只支持能抽出文字的文件，扫描件没有 OCR；`chunk.embedding` 仍为空，M4-2 再补。
+- 已知限制：PDF 只支持能抽出文字的文件，扫描件没有 OCR。
+
+## M4-2 说明
+
+- 依赖：`dev.langchain4j:langchain4j-embeddings-bge-small-zh-v15-q:1.24.1-beta34`（版本由根 `pom.xml` 的 `langchain4j-bom` 管理，与 1.24.1 配套）。选量化版是为了体积：量化模型约 16 MB，完整版 55 MB；中文小模型对私有知识库够用。再带上 ONNX 运行时（75 MB）和 DJL 分词器（18 MB），安装包会明显变大，M4-5 打包时再评估。
+- 嵌入：`TextEmbedder` 接口只暴露 `embed` / `embedAll` 两个方法；生产实现 `LocalTextEmbedder` 包装 LangChain4j 的 `EmbeddingModel`，单元测试用确定性的假实现，不必加载 ONNX。模型随 jar 发布，**断网也能建索引**。
+- 落库：`chunk.embedding` 存小端 32 位浮点 BLOB（`EmbeddingCodec`），每块 512 维约 2 KB；不足 4 字节倍数的坏数据、NaN、无穷大会被拒绝。导入时先算向量再写库，嵌入失败则该文件记失败，数据库里不留半条记录。
+- 索引：`EmbeddingIndex` 放在内存里（SQLite 仍是唯一数据来源），向量写入时归一化，检索用点积即余弦相似度，按分数倒序取前 K；写入加写锁、检索加读锁。删除文档时同时移除索引，删完检索不到。
+- 启动载入：`KnowledgeIndex` 在应用启动（Flyway 迁移完成后）把所有带向量的切块读进内存索引；M4-1 时期没有向量的旧切块会被跳过，并计入状态里的 `chunksWithoutEmbedding`，删掉重新导入即可补上。
+- 接口：`DELETE /api/knowledge/documents/{id}` 现在返回 `{deleted, removedChunks}`；新增 `GET /api/knowledge/status` → `{documents, chunks, indexedChunks, chunksWithoutEmbedding, dimension}`，用来验收「启动载入」。
+- 装配：`TextEmbedder` 标了 `@Lazy`，应用启动只创建代理，第一次导入才加载模型；模型初始化失败只让该文件导入失败，不会拖垮整个应用启动。
+- 测试：编解码 5、索引 8、门面 4、存储 6（含向量往返、旧数据无向量）、导入 6（含向量落库进索引、嵌入失败不留数据、删除后检索不到）、真实模型 5（512 维、确定性、语义接近、批量、空输入）、接口 2（真实模型端到端 + 状态 + 删除后索引清零）。
+- 验证「离线可建索引」：`LocalTextEmbedderTest` 不访问任何网络；接口测试同样只在本机进程内跑真实模型。

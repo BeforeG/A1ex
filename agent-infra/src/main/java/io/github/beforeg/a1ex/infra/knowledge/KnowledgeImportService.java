@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
@@ -18,7 +19,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * 导入文档：解析 → 切块 → 去重 → 落库，后台执行并暴露进度。
+ * 导入文档：解析 → 切块 → 算向量 → 去重 → 落库 → 写内存索引，后台执行并暴露进度。
  *
  * <p>一个一个文件处理：坏文件只记成它自己的失败原因，同一批里的其它文件照常导入。进度用 {@link #job} 轮询。 去重按文件内容的
  * SHA-256：同一份内容重复导入会标成「已存在，跳过」，不会重复建索引。
@@ -67,12 +68,20 @@ public final class KnowledgeImportService {
 
     private final DocumentRepository documents;
     private final DocumentTextParser parser;
+    private final TextEmbedder embedder;
+    private final KnowledgeIndex index;
     private final TextChunker chunker = new TextChunker();
     private final Map<String, JobState> jobs = new ConcurrentHashMap<>();
 
-    public KnowledgeImportService(DocumentRepository documents, DocumentTextParser parser) {
+    public KnowledgeImportService(
+            DocumentRepository documents,
+            DocumentTextParser parser,
+            TextEmbedder embedder,
+            KnowledgeIndex index) {
         this.documents = documents;
         this.parser = parser;
+        this.embedder = embedder;
+        this.index = index;
     }
 
     /**
@@ -130,6 +139,7 @@ public final class KnowledgeImportService {
             if (chunks.isEmpty()) {
                 return failed(fileName, "没有可切块的内容");
             }
+            List<EmbeddedChunk> embedded = embed(chunks);
             DocumentRepository.DocumentInfo document =
                     documents.save(
                             parsed.title(),
@@ -137,7 +147,8 @@ public final class KnowledgeImportService {
                             format,
                             Files.size(file),
                             sha256,
-                            chunks);
+                            embedded);
+            index.documentImported(document.id(), document.title(), embedded);
             return new FileResult(
                     fileName,
                     Outcome.IMPORTED,
@@ -155,6 +166,19 @@ public final class KnowledgeImportService {
 
     private static FileResult failed(String fileName, String message) {
         return new FileResult(fileName, Outcome.FAILED, message, null, 0);
+    }
+
+    /** 把切块交给模型算向量，并配对成 {@link EmbeddedChunk}。 */
+    private List<EmbeddedChunk> embed(List<String> chunks) {
+        List<float[]> vectors = embedder.embedAll(chunks);
+        if (vectors.size() != chunks.size()) {
+            throw new KnowledgeException("向量数量和切块数量不一致：" + vectors.size() + " / " + chunks.size());
+        }
+        List<EmbeddedChunk> embedded = new ArrayList<>(chunks.size());
+        for (int ordinal = 0; ordinal < chunks.size(); ordinal++) {
+            embedded.add(new EmbeddedChunk(chunks.get(ordinal), vectors.get(ordinal)));
+        }
+        return embedded;
     }
 
     private void trimOldJobs() {
