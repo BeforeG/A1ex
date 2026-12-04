@@ -30,7 +30,7 @@ jobs:
           cache: maven
 
       - name: 缓存 npm 下载
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ~/.npm
           key: npm-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
