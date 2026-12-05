@@ -4,6 +4,7 @@ import io.github.beforeg.a1ex.app.chat.ChatService;
 import io.github.beforeg.a1ex.app.chat.KnowledgeRetriever;
 import io.github.beforeg.a1ex.app.chat.ModelSettingsResolver;
 import io.github.beforeg.a1ex.app.conversation.ConversationService;
+import io.github.beforeg.a1ex.app.image.ImageStore;
 import io.github.beforeg.a1ex.app.memory.MemoryExtractionService;
 import io.github.beforeg.a1ex.app.memory.MemoryProfileService;
 import io.github.beforeg.a1ex.app.plan.PlanApprovalService;
@@ -14,6 +15,7 @@ import io.github.beforeg.a1ex.core.tool.PermissionPolicy;
 import io.github.beforeg.a1ex.core.tool.ToolRegistry;
 import io.github.beforeg.a1ex.infra.config.DataDirectory;
 import io.github.beforeg.a1ex.infra.conversation.MessageRepository;
+import io.github.beforeg.a1ex.infra.image.MessageImageRepository;
 import io.github.beforeg.a1ex.infra.knowledge.EmbeddingIndex;
 import io.github.beforeg.a1ex.infra.knowledge.TextEmbedder;
 import io.github.beforeg.a1ex.infra.model.DeepSeekModelProvider;
@@ -115,7 +117,9 @@ public class ChatConfiguration {
             MemoryProfileService memoryProfile,
             PlanService planService,
             PlanApprovalService planApprovals,
-            PlanRepository planRepository) {
+            PlanRepository planRepository,
+            ImageStore imageStore,
+            MessageImageRepository messageImages) {
         return new ChatService(
                 conversationService,
                 messageRepository,
@@ -130,6 +134,8 @@ public class ChatConfiguration {
                 memoryProfile,
                 planService,
                 planApprovals,
-                planRepository);
+                planRepository,
+                imageStore,
+                messageImages);
     }
 }

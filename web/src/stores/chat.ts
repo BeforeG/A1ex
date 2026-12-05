@@ -7,6 +7,7 @@ import {
   createConversation as createConversationApi,
   deleteConversation as deleteConversationApi,
   listConversations,
+  listConversationImages,
   listMessages,
   listPlans,
   renameConversation as renameConversationApi,
@@ -14,8 +15,10 @@ import {
   stopGeneration,
   streamChat,
   type ApprovalPayload,
+  type ChatImageInput,
   type ChatMessage,
   type Conversation,
+  type MessageImageInfo,
   type PlanPayload,
   type PlanProgressPayload,
   type PlanStepPayload,
@@ -42,6 +45,8 @@ export const useChatStore = defineStore('chat', () => {
   const conversations = ref<Conversation[]>([])
   const currentId = ref<string | null>(null)
   const messages = ref<ChatMessage[]>([])
+  /** 每条消息附带的图片（key 是 messageId），历史渲染用。 */
+  const messageImages = ref<Record<string, MessageImageInfo[]>>({})
   const loading = ref(false)
   const error = ref<string | null>(null)
 
@@ -117,6 +122,7 @@ export const useChatStore = defineStore('chat', () => {
     loading.value = true
     try {
       messages.value = await listMessages(currentId.value)
+      messageImages.value = await listConversationImages(currentId.value)
     } catch (cause) {
       error.value = cause instanceof Error ? cause.message : String(cause)
     } finally {
@@ -160,7 +166,7 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /** 发送消息并消费 SSE 流。 */
-  async function send(content: string): Promise<void> {
+  async function send(content: string, images: ChatImageInput[] = []): Promise<void> {
     if (!content.trim() || streaming.value) {
       return
     }
@@ -279,7 +285,7 @@ export const useChatStore = defineStore('chat', () => {
         onDone: (payload) => {
           stopped.value = payload.cancelled || payload.status === 'partial'
         },
-      }, planMode.value)
+      }, planMode.value, images)
     } catch (cause) {
       error.value = cause instanceof Error ? cause.message : String(cause)
     } finally {
@@ -402,6 +408,7 @@ export const useChatStore = defineStore('chat', () => {
     currentId,
     current,
     messages,
+    messageImages,
     loading,
     error,
     streaming,

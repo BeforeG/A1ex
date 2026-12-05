@@ -8,6 +8,7 @@ import {
   deleteConversation,
   listConversations,
   listMessages,
+  listConversationImages,
   listPlans,
   resumePlan,
   stopGeneration,
@@ -19,6 +20,7 @@ vi.mock('@/api/chat', () => ({
   listConversations: vi.fn(),
   createConversation: vi.fn(),
   listMessages: vi.fn(),
+  listConversationImages: vi.fn(),
   listPlans: vi.fn(),
   resumePlan: vi.fn(),
   deleteConversation: vi.fn(),
@@ -42,6 +44,7 @@ describe('chat store', () => {
     vi.mocked(listConversations).mockReset()
     vi.mocked(createConversation).mockReset()
     vi.mocked(listMessages).mockReset()
+    vi.mocked(listConversationImages).mockReset().mockResolvedValue({})
     vi.mocked(listPlans).mockReset().mockResolvedValue([])
     vi.mocked(resumePlan).mockReset()
     vi.mocked(deleteConversation).mockReset()
@@ -76,7 +79,7 @@ describe('chat store', () => {
     await store.send('你好')
 
     expect(createConversation).toHaveBeenCalled()
-    expect(streamChat).toHaveBeenCalledWith('c1', '你好', expect.anything(), false)
+    expect(streamChat).toHaveBeenCalledWith('c1', '你好', expect.anything(), false, [])
     expect(store.streamingContent).toBe('你好')
     expect(store.streaming).toBe(false)
   })
@@ -308,7 +311,7 @@ describe('chat store', () => {
     expect(store.planSteps.map((step) => step.status)).toEqual(['done', 'done'])
     expect(store.planProgress?.done).toBe(1)
     expect(store.planProgress?.tokens).toBe(1200)
-    expect(streamChat).toHaveBeenCalledWith('c1', '帮我整理项目笔记', expect.anything(), true)
+    expect(streamChat).toHaveBeenCalledWith('c1', '帮我整理项目笔记', expect.anything(), true, [])
   })
 
   it('取消计划后标记为已取消', async () => {
@@ -362,5 +365,29 @@ describe('chat store', () => {
 
     expect(resumePlan).toHaveBeenCalledWith('c1', 'p1', expect.anything())
     expect(store.suspendedPlan).toBeNull()
+  })
+
+  it('发消息时把图片一起传给后端，并加载历史图片', async () => {
+    vi.mocked(listConversations).mockResolvedValue([conversation])
+    vi.mocked(listMessages).mockResolvedValue([])
+    vi.mocked(listConversationImages).mockResolvedValue({ m1: [] })
+    vi.mocked(streamChat).mockImplementation(async (_id, _content, handlers) => {
+      handlers.onToken?.('看到图片了')
+      handlers.onDone?.({ messageId: 'm2', status: 'complete', cancelled: false })
+    })
+
+    const store = useChatStore()
+    await store.loadConversations()
+    await store.select('c1')
+    await store.send('这是什么', [{ mimeType: 'image/png', data: 'AAAA' }])
+
+    expect(streamChat).toHaveBeenCalledWith(
+      'c1',
+      '这是什么',
+      expect.anything(),
+      false,
+      [{ mimeType: 'image/png', data: 'AAAA' }],
+    )
+    expect(store.messageImages).toEqual({ m1: [] })
   })
 })

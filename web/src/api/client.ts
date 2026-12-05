@@ -160,3 +160,8 @@ export function listDirectories(path?: string): Promise<DirectoryListing> {
 export function exitApp(): Promise<{ exiting: boolean }> {
   return request<{ exiting: boolean }>('/api/app/exit', { method: 'POST', body: '{}' })
 }
+
+/** 当前模型能力（例如是否支持图片输入），界面据此禁用入口。 */
+export function fetchCapabilities(): Promise<{ images: boolean }> {
+  return request<{ images: boolean }>('/api/settings/capabilities')
+}
