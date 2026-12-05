@@ -171,22 +171,55 @@ export function approvePlan(requestId: string, approved: boolean): Promise<{ app
  *
  * 返回一个函数，调用它可以让前端放弃读取（浏览器关闭连接，后端会停止生成）。
  */
-export async function streamChat(
-  conversationId: string,
-  content: string,
-  handlers: StreamHandlers,
-  plan = false,
-): Promise<void> {
-  const response = await fetch(`/api/conversations/${conversationId}/chat`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-    body: JSON.stringify({ content, plan }),
-  })
-  if (!response.ok || !response.body) {
-    throw new Error(`发送失败（HTTP ${response.status}）`)
-  }
+/** 计划列表里的一步。 */
+export interface PlanStepSummary {
+  id: string
+  ordinal: number
+  title: string
+  status: 'pending' | 'running' | 'done' | 'failed'
+  result: string | null
+}
 
-  const reader = response.body.getReader()
+/** 会话里的一份计划，用来发现被中断、可以继续执行的计划。 */
+export interface PlanSummary {
+  id: string
+  goal: string
+  status: 'pending' | 'running' | 'done' | 'failed' | 'cancelled' | 'suspended'
+  resumable: boolean
+  createdAt: string
+  steps: PlanStepSummary[]
+}
+
+export function listPlans(conversationId: string): Promise<PlanSummary[]> {
+  return json<PlanSummary[]>(`/api/conversations/${conversationId}/plans`)
+}
+
+/** 继续执行被中断的计划，事件流和普通聊天一样。 */
+export async function resumePlan(
+  conversationId: string,
+  planId: string,
+  handlers: StreamHandlers,
+): Promise<void> {
+  const response = await fetch(
+    `/api/conversations/${conversationId}/plans/${encodeURIComponent(planId)}/resume`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      body: '{}',
+    },
+  )
+  if (!response.ok || !response.body) {
+    throw new Error(`继续执行失败（HTTP ${response.status}）`)
+  }
+  await consumeSse(response.body, handlers)
+}
+
+/** 把 SSE 响应体按事件分发给回调。 */
+async function consumeSse(
+  body: ReadableStream<Uint8Array>,
+  handlers: StreamHandlers,
+): Promise<void> {
+  const reader = body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
 
@@ -248,4 +281,21 @@ export async function streamChat(
       separator = buffer.indexOf('\n\n')
     }
   }
+}
+
+export async function streamChat(
+  conversationId: string,
+  content: string,
+  handlers: StreamHandlers,
+  plan = false,
+): Promise<void> {
+  const response = await fetch(`/api/conversations/${conversationId}/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    body: JSON.stringify({ content, plan }),
+  })
+  if (!response.ok || !response.body) {
+    throw new Error(`发送失败（HTTP ${response.status}）`)
+  }
+  await consumeSse(response.body, handlers)
 }

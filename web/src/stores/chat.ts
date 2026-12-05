@@ -8,7 +8,9 @@ import {
   deleteConversation as deleteConversationApi,
   listConversations,
   listMessages,
+  listPlans,
   renameConversation as renameConversationApi,
+  resumePlan as resumePlanApi,
   stopGeneration,
   streamChat,
   type ApprovalPayload,
@@ -16,6 +18,7 @@ import {
   type Conversation,
   type PlanPayload,
   type PlanStepPayload,
+  type PlanSummary,
   type SourceSnippet,
 } from '@/api/chat'
 
@@ -59,6 +62,8 @@ export const useChatStore = defineStore('chat', () => {
   const planSteps = ref<PlanStepPayload[]>([])
   /** 用户取消了计划。 */
   const planCancelled = ref(false)
+  /** 上次没执行完、可以继续的计划。 */
+  const suspendedPlan = ref<PlanSummary | null>(null)
 
   /** 本轮回答用到的知识库资料（来源引用）。 */
   const sources = ref<SourceSnippet[]>([])
@@ -83,6 +88,22 @@ export const useChatStore = defineStore('chat', () => {
     sources.value = []
     sourcesReceived.value = false
     await loadMessages()
+    await loadSuspendedPlan()
+  }
+
+  /** 找出当前会话里被中断、还能继续执行的计划。 */
+  async function loadSuspendedPlan(): Promise<void> {
+    if (!currentId.value) {
+      suspendedPlan.value = null
+      return
+    }
+    try {
+      const plans = await listPlans(currentId.value)
+      suspendedPlan.value =
+        plans.find((plan) => plan.status === 'suspended' && plan.resumable) ?? null
+    } catch (cause) {
+      error.value = cause instanceof Error ? cause.message : String(cause)
+    }
   }
 
   async function loadMessages(): Promise<void> {
@@ -257,6 +278,7 @@ export const useChatStore = defineStore('chat', () => {
     } finally {
       streaming.value = false
       await loadMessages()
+      await loadSuspendedPlan()
       await loadConversations()
     }
   }
@@ -310,6 +332,60 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
+  /** 继续执行上一次被中断的计划（只跑没完成的步骤）。 */
+  async function resume(): Promise<void> {
+    const plan = suspendedPlan.value
+    const conversationId = currentId.value
+    if (!plan || !conversationId || streaming.value) {
+      return
+    }
+    streaming.value = true
+    stopped.value = false
+    error.value = null
+    streamingContent.value = ''
+    streamingThinking.value = ''
+    toolSteps.value = []
+    sources.value = []
+    sourcesReceived.value = false
+    planSteps.value = []
+    planCancelled.value = false
+    pendingPlan.value = null
+    suspendedPlan.value = null
+    try {
+      await resumePlanApi(conversationId, plan.id, {
+        onThinking: (text) => {
+          streamingThinking.value += text
+        },
+        onToken: (text) => {
+          streamingContent.value += text
+        },
+        onPlanStep: (payload) => {
+          const steps = [...planSteps.value]
+          const position = steps.findIndex((step) => step.index === payload.index)
+          if (position >= 0) {
+            steps[position] = { ...steps[position]!, title: payload.title, status: payload.status }
+          } else {
+            steps.push(payload)
+          }
+          planSteps.value = steps
+        },
+        onError: (message) => {
+          error.value = message
+        },
+        onDone: (payload) => {
+          stopped.value = payload.cancelled || payload.status === 'partial'
+        },
+      })
+    } catch (cause) {
+      error.value = cause instanceof Error ? cause.message : String(cause)
+    } finally {
+      streaming.value = false
+      await loadMessages()
+      await loadSuspendedPlan()
+      await loadConversations()
+    }
+  }
+
   return {
     conversations,
     currentId,
@@ -327,10 +403,12 @@ export const useChatStore = defineStore('chat', () => {
     pendingPlan,
     planSteps,
     planCancelled,
+    suspendedPlan,
     sources,
     sourcesReceived,
     loadConversations,
     loadMessages,
+    loadSuspendedPlan,
     select,
     create,
     rename,
@@ -339,5 +417,6 @@ export const useChatStore = defineStore('chat', () => {
     stop,
     approve,
     decidePlan,
+    resume,
   }
 })

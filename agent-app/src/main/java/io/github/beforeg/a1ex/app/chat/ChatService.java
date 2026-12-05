@@ -30,6 +30,11 @@ import io.github.beforeg.a1ex.core.tool.ToolGate;
 import io.github.beforeg.a1ex.core.tool.ToolPreview;
 import io.github.beforeg.a1ex.core.tool.ToolRegistry;
 import io.github.beforeg.a1ex.infra.conversation.MessageRepository;
+import io.github.beforeg.a1ex.infra.plan.PlanRepository;
+import io.github.beforeg.a1ex.infra.plan.PlanStatus;
+import io.github.beforeg.a1ex.infra.plan.StepStatus;
+import io.github.beforeg.a1ex.infra.plan.StoredPlan;
+import io.github.beforeg.a1ex.infra.plan.StoredStep;
 import io.github.beforeg.a1ex.infra.settings.KnowledgeSettings;
 import io.github.beforeg.a1ex.infra.tool.ToolAuditRepository;
 import java.io.IOException;
@@ -90,6 +95,7 @@ public class ChatService {
     private final MemoryProfileService memoryProfile;
     private final PlanService planService;
     private final PlanApprovalService planApprovals;
+    private final PlanRepository planRepository;
     private final Map<String, ChatRun> runs = new ConcurrentHashMap<>();
 
     public ChatService(
@@ -105,7 +111,8 @@ public class ChatService {
             MemoryExtractionService memoryExtraction,
             MemoryProfileService memoryProfile,
             PlanService planService,
-            PlanApprovalService planApprovals) {
+            PlanApprovalService planApprovals,
+            PlanRepository planRepository) {
         this.conversations = conversations;
         this.messages = messages;
         this.resolver = resolver;
@@ -119,6 +126,7 @@ public class ChatService {
         this.memoryProfile = memoryProfile;
         this.planService = planService;
         this.planApprovals = planApprovals;
+        this.planRepository = planRepository;
     }
 
     /**
@@ -265,7 +273,7 @@ public class ChatService {
     /**
      * 计划模式：先让模型出结构化计划，等用户确认后按步骤执行。
      *
-     * <p>计划不合法会重试一次，仍不合法就抛错（不执行）；用户取消时什么都不执行。
+     * <p>计划与每一步的状态都落库，所以重启后可以只续跑没执行完的步骤。
      */
     private Throwable executePlan(
             ChatRun run,
@@ -279,46 +287,149 @@ public class ChatService {
         } catch (PlanException e) {
             return e;
         }
+        String planId = planRepository.savePending(run.conversationId, plan.goal(), plan.steps());
         PlanApprovalService.Request approval = planApprovals.request(run.conversationId, plan);
         Map<String, Object> planEvent = new LinkedHashMap<>();
         planEvent.put("requestId", approval.requestId());
+        planEvent.put("planId", planId);
         planEvent.put("goal", plan.goal());
         planEvent.put("steps", plan.steps());
         send(run, "plan_required", planEvent);
         if (!planApprovals.await(approval) || run.cancelled()) {
+            planRepository.updateStatus(planId, PlanStatus.CANCELLED);
             send(run, "plan_rejected", Map.of());
             content.append("已取消计划。");
             return null;
         }
 
+        planRepository.updateStatus(planId, PlanStatus.RUNNING);
+        StoredPlan stored = planRepository.find(planId).orElseThrow();
         List<ChatMessage> context = new ArrayList<>(baseContext);
-        context.add(SystemMessage.from(planSystemPrompt(plan)));
-        for (int index = 0; index < plan.steps().size(); index++) {
+        context.add(SystemMessage.from(planSystemPrompt(stored)));
+        return executeStoredSteps(run, model, stored, context, content, thinking);
+    }
+
+    /** 按顺序执行计划里所有待执行（pending）的步骤；已完成的步骤绝不重跑。 */
+    private Throwable executeStoredSteps(
+            ChatRun run,
+            StreamingChatModel model,
+            StoredPlan plan,
+            List<ChatMessage> context,
+            StringBuilder content,
+            StringBuilder thinking) {
+        for (StoredStep step : plan.steps()) {
+            if (step.status() != StepStatus.PENDING) {
+                continue;
+            }
             if (run.cancelled()) {
+                planRepository.updateStatus(plan.id(), PlanStatus.CANCELLED);
                 return null;
             }
-            String title = plan.steps().get(index);
-            send(run, "plan_step", stepEvent(index + 1, title, "running"));
+            send(run, "plan_step", stepEvent(step.ordinal(), step.title(), "running"));
+            planRepository.startStep(step.id());
             StringBuilder stepContent = new StringBuilder();
             StringBuilder stepThinking = new StringBuilder();
             List<ChatMessage> stepContext = new ArrayList<>(context);
-            stepContext.add(UserMessage.from("现在执行第 " + (index + 1) + " 步：" + title));
+            stepContext.add(UserMessage.from("现在执行第 " + step.ordinal() + " 步：" + step.title()));
             Throwable failure = executeLoop(run, model, stepContext, stepContent, stepThinking);
             if (failure != null) {
-                send(run, "plan_step", stepEvent(index + 1, title, "failed"));
+                planRepository.failStep(step.id(), describe(failure));
+                planRepository.updateStatus(plan.id(), PlanStatus.FAILED);
+                send(run, "plan_step", stepEvent(step.ordinal(), step.title(), "failed"));
                 return failure;
             }
-            send(run, "plan_step", stepEvent(index + 1, title, "done"));
+            planRepository.finishStep(step.id(), stepContent.toString());
+            send(run, "plan_step", stepEvent(step.ordinal(), step.title(), "done"));
             content.append("\n\n**第 ")
-                    .append(index + 1)
+                    .append(step.ordinal())
                     .append(" 步：")
-                    .append(title)
+                    .append(step.title())
                     .append("**\n\n")
                     .append(stepContent);
             thinking.append(stepThinking);
             context.add(AiMessage.builder().text(stepContent.toString()).build());
         }
+        planRepository.updateStatus(plan.id(), PlanStatus.DONE);
         return null;
+    }
+
+    /**
+     * 继续执行一份被中断的计划（只跑 pending 步骤），走和聊天一样的 SSE 流程。
+     *
+     * @param conversationId 会话
+     * @param planId 计划 id
+     * @return SSE 连接
+     */
+    public SseEmitter resumePlan(String conversationId, String planId) {
+        conversations.get(conversationId);
+        StoredPlan plan =
+                planRepository
+                        .find(planId)
+                        .orElseThrow(() -> new IllegalArgumentException("计划不存在：" + planId));
+        if (!plan.conversationId().equals(conversationId)) {
+            throw new IllegalArgumentException("这个计划不属于该会话");
+        }
+        if (!plan.hasPendingSteps()) {
+            throw new IllegalArgumentException("这份计划没有待执行的步骤");
+        }
+        planRepository.updateStatus(planId, PlanStatus.RUNNING);
+        SseEmitter emitter = new SseEmitter(0L);
+        ChatRun run = new ChatRun(conversationId, emitter, plan.goal(), true);
+        runs.put(conversationId, run);
+        emitter.onCompletion(() -> runs.remove(conversationId, run));
+        emitter.onTimeout(() -> {
+            run.cancel();
+            runs.remove(conversationId, run);
+        });
+        Thread.ofVirtual().name("plan-resume-" + planId).start(() -> resume(run, plan));
+        return emitter;
+    }
+
+    private void resume(ChatRun run, StoredPlan plan) {
+        StringBuilder content = new StringBuilder();
+        StringBuilder thinking = new StringBuilder();
+        String status = "complete";
+        try {
+            ModelSettings settings = resolver.settings();
+            StreamingChatModel model = resolver.provider().streamingChatModel(settings);
+            List<io.github.beforeg.a1ex.core.chat.ChatMessage> history =
+                    messages.listByConversation(run.conversationId);
+            List<ChatMessage> context =
+                    new ArrayList<>(toLangChain4j(assembleContext(settings, history)));
+            injectMemory(run, context);
+            injectKnowledge(run, context);
+            context.add(SystemMessage.from(planSystemPrompt(plan)));
+
+            Throwable failure = executeStoredSteps(run, model, plan, context, content, thinking);
+            status = run.cancelled() || failure != null ? "partial" : "complete";
+            var saved =
+                    messages.append(
+                            run.conversationId,
+                            MessageRole.ASSISTANT,
+                            content.toString(),
+                            thinking.isEmpty() ? null : thinking.toString(),
+                            null,
+                            status);
+            if (failure != null) {
+                send(run, "error", Map.of("message", describe(failure), "retryable", false));
+            }
+            send(
+                    run,
+                    "done",
+                    Map.of(
+                            "messageId",
+                            saved.id(),
+                            "status",
+                            status,
+                            "cancelled",
+                            run.cancelled()));
+        } catch (RuntimeException e) {
+            log.warn("计划续跑中断：{}", e.getMessage());
+            send(run, "error", Map.of("message", describe(e), "retryable", false));
+        } finally {
+            run.finish();
+            runs.remove(run.conversationId, run);
+        }
     }
 
     private static Map<String, Object> stepEvent(int index, String title, String status) {
@@ -329,13 +440,13 @@ public class ChatService {
         return event;
     }
 
-    private static String planSystemPrompt(Plan plan) {
+    private static String planSystemPrompt(StoredPlan plan) {
         StringBuilder prompt = new StringBuilder();
         prompt.append("用户已确认以下计划，请按顺序执行。当前只执行我被要求的那一步，不要跳到其它步骤。\n目标：")
                 .append(plan.goal())
                 .append('\n');
-        for (int index = 0; index < plan.steps().size(); index++) {
-            prompt.append(index + 1).append(". ").append(plan.steps().get(index)).append('\n');
+        for (StoredStep step : plan.steps()) {
+            prompt.append(step.ordinal()).append(". ").append(step.title()).append('\n');
         }
         return prompt.toString().strip();
     }
