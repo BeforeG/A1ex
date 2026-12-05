@@ -71,6 +71,7 @@ describe('streamChat', () => {
       'event: plan_required\ndata: {"requestId":"p1","goal":"整理笔记","steps":["列出文件"]}\n\n',
       'event: plan_step\ndata: {"index":1,"title":"列出文件","status":"running"}\n\n',
       'event: plan_step\ndata: {"index":1,"title":"列出文件","status":"done"}\n\n',
+      'event: plan_progress\ndata: {"done":1,"total":2,"tokens":1200}\n\n',
       'event: plan_rejected\ndata: {}\n\n',
     ])
     const seen: string[] = []
@@ -81,12 +82,19 @@ describe('streamChat', () => {
       {
         onPlanRequired: (payload) => seen.push(`plan:${payload.goal}`),
         onPlanStep: (payload) => seen.push(`step:${payload.status}`),
+        onPlanProgress: (payload) => seen.push(`progress:${payload.done}/${payload.total}`),
         onPlanRejected: () => seen.push('rejected'),
       },
       true,
     )
 
-    expect(seen).toEqual(['plan:整理笔记', 'step:running', 'step:done', 'rejected'])
+    expect(seen).toEqual([
+      'plan:整理笔记',
+      'step:running',
+      'step:done',
+      'progress:1/2',
+      'rejected',
+    ])
     const body = JSON.parse(fetchMock.mock.calls[0]![1]!.body as string) as { plan: boolean }
     expect(body.plan).toBe(true)
   })

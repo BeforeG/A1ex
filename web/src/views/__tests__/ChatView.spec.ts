@@ -203,4 +203,22 @@ describe('ChatView 工具确认弹窗', () => {
     expect(resumePlan).toHaveBeenCalledWith('c1', 'plan-1', expect.anything())
     wrapper.unmount()
   })
+
+  it('计划执行时显示步骤进度', async () => {
+    const store = useChatStore()
+    store.streaming = true
+    store.streamingContent = '正在执行'
+    store.planSteps = [
+      { index: 1, title: '第一步', status: 'done' },
+      { index: 2, title: '第二步', status: 'running' },
+      { index: 3, title: '第三步', status: 'running' },
+    ]
+    store.planProgress = { done: 1, total: 3, tokens: 900 }
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('1/3')
+    wrapper.unmount()
+  })
 })

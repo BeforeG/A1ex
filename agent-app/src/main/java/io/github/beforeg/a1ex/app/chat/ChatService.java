@@ -48,6 +48,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -70,6 +72,12 @@ public class ChatService {
 
     /** 一轮对话最多调用模型多少次（含工具往返）。 */
     static final int MAX_STEPS = 15;
+
+    /** 计划模式最多调用模型多少次（步数 × 工具往返）。 */
+    static final int MAX_PLAN_MODEL_CALLS = 40;
+
+    /** 计划模式估算 token 上限；按「字符数 / 2」估算，不是精确计费值。 */
+    static final long MAX_PLAN_TOKENS = 40_000;
 
     /** 历史超过这么多条才生成摘要。 */
     private static final int SUMMARY_THRESHOLD = 30;
@@ -317,6 +325,9 @@ public class ChatService {
             List<ChatMessage> context,
             StringBuilder content,
             StringBuilder thinking) {
+        long totalSteps = plan.steps().size();
+        long doneSteps =
+                plan.steps().stream().filter(step -> step.status() == StepStatus.DONE).count();
         for (StoredStep step : plan.steps()) {
             if (step.status() != StepStatus.PENDING) {
                 continue;
@@ -324,6 +335,10 @@ public class ChatService {
             if (run.cancelled()) {
                 planRepository.updateStatus(plan.id(), PlanStatus.CANCELLED);
                 return null;
+            }
+            if (run.planBudgetExceeded()) {
+                planRepository.updateStatus(plan.id(), PlanStatus.FAILED);
+                return new IllegalStateException(run.budgetMessage());
             }
             send(run, "plan_step", stepEvent(step.ordinal(), step.title(), "running"));
             planRepository.startStep(step.id());
@@ -340,6 +355,14 @@ public class ChatService {
             }
             planRepository.finishStep(step.id(), stepContent.toString());
             send(run, "plan_step", stepEvent(step.ordinal(), step.title(), "done"));
+            doneSteps++;
+            send(
+                    run,
+                    "plan_progress",
+                    Map.of(
+                            "done", doneSteps,
+                            "total", totalSteps,
+                            "tokens", run.estimatedTokens()));
             content.append("\n\n**第 ")
                     .append(step.ordinal())
                     .append(" 步：")
@@ -512,6 +535,10 @@ public class ChatService {
     /** 一轮模型调用，内部处理限流重试。 */
     private TurnResult streamTurn(
             ChatRun run, StreamingChatModel model, List<ChatMessage> context) {
+        run.addModelCall();
+        if (run.planBudgetExceeded()) {
+            return TurnResult.failure(new IllegalStateException(run.budgetMessage()));
+        }
         StringBuilder content = new StringBuilder();
         StringBuilder thinking = new StringBuilder();
         for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
@@ -582,6 +609,10 @@ public class ChatService {
                         response.get() == null
                                 ? List.of()
                                 : response.get().aiMessage().toolExecutionRequests();
+                run.addTokens(
+                        estimatePromptTokens(context)
+                                + estimateTextTokens(content.toString())
+                                + estimateTextTokens(thinking.toString()));
                 return new TurnResult(content.toString(), thinking.toString(), toolRequests, null);
             }
             if (run.cancelled()
@@ -783,6 +814,20 @@ public class ChatService {
         return message.length() <= 300 ? message : message.substring(0, 300) + "…";
     }
 
+    /** 粗估一段文本的 token 数：按「字符数 / 2」估算，只用于计划模式的上限保护。 */
+    private static long estimateTextTokens(String text) {
+        return text == null || text.isEmpty() ? 0 : Math.max(1, text.length() / 2);
+    }
+
+    /** 粗估一轮提示的 token 数（同样按字符数 / 2）。 */
+    private static long estimatePromptTokens(List<ChatMessage> messages) {
+        long chars = 0;
+        for (ChatMessage message : messages) {
+            chars += message.toString().length();
+        }
+        return Math.max(1, chars / 2);
+    }
+
     private static void send(ChatRun run, String event, Map<String, Object> data) {
         try {
             run.emitter.send(SseEmitter.event().name(event).data(data, MediaType.APPLICATION_JSON));
@@ -811,6 +856,8 @@ public class ChatService {
         private final SseEmitter emitter;
         private final AtomicBoolean cancelled = new AtomicBoolean(false);
         private final CompletableFuture<Void> finished = new CompletableFuture<>();
+        private final AtomicInteger modelCalls = new AtomicInteger();
+        private final AtomicLong estimatedTokens = new AtomicLong();
 
         private ChatRun(
                 String conversationId, SseEmitter emitter, String userContent, boolean planMode) {
@@ -818,6 +865,33 @@ public class ChatService {
             this.emitter = emitter;
             this.userContent = userContent;
             this.planMode = planMode;
+        }
+
+        void addModelCall() {
+            modelCalls.incrementAndGet();
+        }
+
+        void addTokens(long tokens) {
+            estimatedTokens.addAndGet(Math.max(0, tokens));
+        }
+
+        long estimatedTokens() {
+            return estimatedTokens.get();
+        }
+
+        /** 计划模式超出上限（步数或估算 token）时返回 true。普通对话不设这个上限。 */
+        boolean planBudgetExceeded() {
+            return planMode
+                    && (modelCalls.get() > MAX_PLAN_MODEL_CALLS
+                            || estimatedTokens.get() > MAX_PLAN_TOKENS);
+        }
+
+        String budgetMessage() {
+            String reason =
+                    estimatedTokens.get() > MAX_PLAN_TOKENS
+                            ? "本次计划估算已用 " + estimatedTokens.get() + " token，超过上限 " + MAX_PLAN_TOKENS
+                            : "本次计划的模型调用次数超过上限 " + MAX_PLAN_MODEL_CALLS;
+            return reason + "，已停止";
         }
 
         boolean cancelled() {

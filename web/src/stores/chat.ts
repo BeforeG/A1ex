@@ -17,6 +17,7 @@ import {
   type ChatMessage,
   type Conversation,
   type PlanPayload,
+  type PlanProgressPayload,
   type PlanStepPayload,
   type PlanSummary,
   type SourceSnippet,
@@ -60,6 +61,8 @@ export const useChatStore = defineStore('chat', () => {
   const pendingPlan = ref<PlanPayload | null>(null)
   /** 已确认计划的执行状态。 */
   const planSteps = ref<PlanStepPayload[]>([])
+  /** 计划执行进度：已完成步数/总步数/估算 token。 */
+  const planProgress = ref<PlanProgressPayload | null>(null)
   /** 用户取消了计划。 */
   const planCancelled = ref(false)
   /** 上次没执行完、可以继续的计划。 */
@@ -179,6 +182,7 @@ export const useChatStore = defineStore('chat', () => {
     pendingApproval.value = null
     pendingPlan.value = null
     planSteps.value = []
+    planProgress.value = null
     planCancelled.value = false
 
     // 先把用户消息显示出来，不用等后端返回
@@ -261,6 +265,9 @@ export const useChatStore = defineStore('chat', () => {
           if (payload.status !== 'running') {
             pendingPlan.value = null
           }
+        },
+        onPlanProgress: (payload) => {
+          planProgress.value = payload
         },
         onPlanRejected: () => {
           pendingPlan.value = null
@@ -348,6 +355,7 @@ export const useChatStore = defineStore('chat', () => {
     sources.value = []
     sourcesReceived.value = false
     planSteps.value = []
+    planProgress.value = null
     planCancelled.value = false
     pendingPlan.value = null
     suspendedPlan.value = null
@@ -368,6 +376,9 @@ export const useChatStore = defineStore('chat', () => {
             steps.push(payload)
           }
           planSteps.value = steps
+        },
+        onPlanProgress: (payload) => {
+          planProgress.value = payload
         },
         onError: (message) => {
           error.value = message
@@ -402,6 +413,7 @@ export const useChatStore = defineStore('chat', () => {
     planMode,
     pendingPlan,
     planSteps,
+    planProgress,
     planCancelled,
     suspendedPlan,
     sources,
