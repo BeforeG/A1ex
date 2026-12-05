@@ -6,7 +6,7 @@ import com.sun.net.httpserver.HttpServer;
 import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.model.chat.request.json.JsonObjectSchema;
 import io.github.beforeg.a1ex.app.conversation.ConversationService;
-import io.github.beforeg.a1ex.app.security.LocalAccessGuard;
+import io.github.beforeg.a1ex.app.support.TestAuth;
 import io.github.beforeg.a1ex.core.tool.A1exTool;
 import io.github.beforeg.a1ex.core.tool.ToolRegistry;
 import io.github.beforeg.a1ex.core.tool.ToolRisk;
@@ -60,7 +60,6 @@ class ToolApprovalFlowTest {
     @Value("${local.server.port}")
     private int port;
 
-    @Autowired private LocalAccessGuard guard;
     @Autowired private ConversationService conversations;
     @Autowired private SettingsRepository settings;
     @Autowired private MemorySettings memorySettings;
@@ -204,22 +203,7 @@ class ToolApprovalFlowTest {
     }
 
     private String sessionCookie() throws Exception {
-        HttpResponse<String> auth =
-                client.send(
-                        HttpRequest.newBuilder(
-                                        URI.create(
-                                                "http://127.0.0.1:"
-                                                        + port
-                                                        + "/auth?token="
-                                                        + guard.launchToken()))
-                                .GET()
-                                .build(),
-                        HttpResponse.BodyHandlers.ofString());
-        return auth.headers().allValues("set-cookie").stream()
-                .filter(value -> value.startsWith("a1ex_session="))
-                .findFirst()
-                .orElseThrow()
-                .split(";", 2)[0];
+        return TestAuth.registerAndLogin(client, "http://127.0.0.1:" + port);
     }
 
     private record SseEvent(String name, String data) {}

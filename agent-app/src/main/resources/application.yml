@@ -1,5 +1,5 @@
 server:
-  # 只监听本机回环地址
+  # 默认只监听本机；公网/局域网部署时用环境变量 SERVER_ADDRESS=0.0.0.0 覆盖，并放在反向代理后面
   address: 127.0.0.1
   port: 8080
 
@@ -14,6 +14,16 @@ spring:
 
 a1ex:
   version: ${project.version}
+  auth:
+    # 会话有效期（天），活跃时会滑动续期
+    session-days: 7
+  security:
+    # 公网 HTTPS 部署时设为 true，Cookie 只走 HTTPS
+    cookie-secure: false
+    # 允许的 Host，逗号分隔；本机 127.0.0.1/localhost 始终允许
+    allowed-hosts: ""
+    # 允许的 Origin 白名单，逗号分隔；同源与 127.0.0.1 不需要额外配置
+    allowed-origins: ""
 
 logging:
   level:

@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 设置页的接口。
  *
- * <p>所有接口都在 {@code /api} 下，需要会话 Cookie（见 {@code LocalAccessFilter}）；只有 {@code /api/health} 是免会话的。
+ * <p>所有接口都在 {@code /api} 下，需要会话 Cookie（见 {@code SessionAuthFilter}）；只有 {@code /api/health} 是免会话的。
  */
 @RestController
 @RequestMapping("/api/settings")

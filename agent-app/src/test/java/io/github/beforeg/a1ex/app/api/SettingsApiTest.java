@@ -2,6 +2,7 @@ package io.github.beforeg.a1ex.app.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.beforeg.a1ex.app.support.TestAuth;
 import io.github.beforeg.a1ex.infra.config.BootstrapConfigStore;
 import io.github.beforeg.a1ex.infra.model.ConnectionStatus;
 import io.github.beforeg.a1ex.infra.security.ApiKeyStore;
@@ -84,27 +85,9 @@ class SettingsApiTest {
         return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 
-    /** 用启动令牌换会话 Cookie。 */
+    /** 注册并登录一个测试账号，返回会话 Cookie。 */
     private String sessionCookie() throws Exception {
-        HttpResponse<String> auth =
-                send(
-                        HttpRequest.newBuilder(uri("/auth?token=" + guardToken()))
-                                .timeout(Duration.ofSeconds(10))
-                                .GET());
-        assertThat(auth.statusCode()).isEqualTo(302);
-        return auth.headers().allValues("set-cookie").stream()
-                .filter(value ->
-                        value.startsWith(ApiKeyStore.class.getSimpleName() + "=")
-                                || value.startsWith("a1ex_session="))
-                .findFirst()
-                .orElseThrow()
-                .split(";", 2)[0];
-    }
-
-    @Autowired private io.github.beforeg.a1ex.app.security.LocalAccessGuard guard;
-
-    private String guardToken() {
-        return guard.launchToken();
+        return TestAuth.registerAndLogin(client, "http://127.0.0.1:" + port);
     }
 
     private HttpResponse<String> getJson(String path, String cookie) throws Exception {
