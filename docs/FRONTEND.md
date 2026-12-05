@@ -20,14 +20,19 @@ web/
    ├─ App.vue              根组件：顶部标题栏 + <router-view />
    ├─ router/index.ts      路由表（hash 模式）
    ├─ api/client.ts        设置/健康检查的 HTTP 请求
+   ├─ api/auth.ts          注册/登录/登出/当前用户
+   ├─ api/account.ts       修改自己的密码
+   ├─ api/admin.ts         管理员：用户列表、启用/停用、重置密码
    ├─ api/chat.ts          对话接口 + SSE 流解析
    ├─ api/knowledge.ts     知识库接口（文档、导入、开关）
    ├─ api/memory.ts        长期记忆接口（列表、确认/拒绝、删除、开关）
    ├─ stores/app.ts        应用状态（健康检查结果）
+   ├─ stores/auth.ts       登录状态（当前用户、登录/注册/登出）
    ├─ stores/chat.ts       对话状态（会话、消息、流式内容、工具步骤、来源）
    ├─ stores/settings.ts   设置页状态
-   ├─ components/          可复用小组件（目录选择、来源列表）
+   ├─ components/          可复用小组件（目录选择、来源列表、账号与用户管理面板）
    ├─ utils/markdown.ts    Markdown 渲染 + DOMPurify 清洗
+   ├─ views/LoginView.vue  登录/注册页（第一个注册的账号自动管理员）
    ├─ views/HomeView.vue   首页：后端连接卡片
    ├─ views/ChatView.vue   对话页：会话列表、消息、工具确认弹窗、来源引用
    ├─ views/KnowledgeView.vue  知识库页：开关、导入、文档列表
@@ -48,6 +53,16 @@ web/
 | `router/index.ts` 的路由表 | `@GetMapping` 映射（这里是页面级，不是接口级） |
 | `v-if` / `v-for` / `{{ }}` | Thymeleaf 的 `th:if` / `th:each` / `${}` |
 | `computed()` | 由字段派生的只读 getter，自动重算 |
+
+## 登录与多用户（M9）
+
+- **登录态**放在 `stores/auth.ts`：`user` 是当前账号（未登录为 `null`），`loadMe()` 调 `GET /api/auth/me` 恢复登录态。
+- **路由守卫**在 `router/index.ts`：每次跳页前，如果还没恢复登录态就先 `loadMe()`；没登录一律跳 `/login`，已登录再访问 `/login` 跳回首页。等价于 Spring 里的一个 `HandlerInterceptor`。
+- **登录/注册**在 `views/LoginView.vue`：调用 `POST /api/auth/login|register`，成功后后端 Set-Cookie（HttpOnly，前端 JS 读不到），前端把返回的用户放进 store 再跳首页。
+- **后端鉴权**：所有 `/api/**`（除登录/注册/健康检查）都要求会话，没有会话返回 401；前端拿到的错误消息会直接显示。
+- **顶栏**（`App.vue`）：未登录时整个导航栏隐藏（登录页铺满全屏）；登录后显示当前用户和「退出登录」，「退出登录」调 `POST /api/auth/logout` 并清空 store。
+- **设置页的账号区**：`AccountPanel.vue` 改密码（成功后所有会话失效，自动回登录页）；`AdminUsersPanel.vue` 只有管理员看得到，列出用户、启用/停用、重置密码。
+- **多账号数据怎么隔离**：前端完全不用关心。后端按登录会话把每个请求路由到该账号自己的 SQLite 库，前端拿到的永远是「自己的数据」。API Key 也是按账号保存的，设置页保存后只影响当前账号。
 | `package.json` | `pom.xml`（依赖 + `mvn` 脚本） |
 | `npm run build` | `mvn package`（产物在 `web/dist`，被打进 jar 的 `static/`） |
 
