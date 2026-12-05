@@ -47,6 +47,7 @@ class ScheduledTaskServiceTest {
     private NotificationRepository notificationRepository;
     private NotificationService notifications;
     private ChatModel chatModel;
+    private io.github.beforeg.a1ex.infra.auth.UserRepository authUsers;
     private ScheduledTaskService service;
     private final AtomicInteger writeCalls = new AtomicInteger();
 
@@ -58,6 +59,19 @@ class ScheduledTaskServiceTest {
         tasks = new ScheduledTaskRepository(dataSource);
         notificationRepository = new NotificationRepository(dataSource);
         notifications = new NotificationService(notificationRepository);
+        authUsers = mock(io.github.beforeg.a1ex.infra.auth.UserRepository.class);
+        when(authUsers.list())
+                .thenReturn(
+                        java.util.List.of(
+                                new io.github.beforeg.a1ex.infra.auth.AppUser(
+                                        "u1",
+                                        "tester",
+                                        "hash",
+                                        null,
+                                        io.github.beforeg.a1ex.infra.auth.UserRole.USER,
+                                        true,
+                                        Instant.now(),
+                                        null)));
 
         chatModel = mock(ChatModel.class);
         ModelProvider provider = mock(ModelProvider.class);
@@ -71,7 +85,8 @@ class ScheduledTaskServiceTest {
                         resolver,
                         ToolRegistry.empty(),
                         new PermissionPolicy(),
-                        notifications);
+                        notifications,
+                        authUsers);
     }
 
     private static ChatResponse text(String text) {
@@ -220,7 +235,8 @@ class ScheduledTaskServiceTest {
                         resolverOf(),
                         new ToolRegistry(java.util.List.of(writeTool)),
                         new PermissionPolicy(),
-                        notifications);
+                        notifications,
+                        authUsers);
         when(chatModel.chat(any(ChatRequest.class)))
                 .thenReturn(toolRequest("write_file"))
                 .thenReturn(text("写操作需要你手动处理"));

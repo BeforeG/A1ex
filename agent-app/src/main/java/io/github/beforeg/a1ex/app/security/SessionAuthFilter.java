@@ -5,6 +5,7 @@ import io.github.beforeg.a1ex.infra.auth.AppUser;
 import io.github.beforeg.a1ex.infra.auth.SessionTokens;
 import io.github.beforeg.a1ex.infra.auth.UserRepository;
 import io.github.beforeg.a1ex.infra.auth.UserSessionRepository;
+import io.github.beforeg.a1ex.infra.db.UserContext;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.Cookie;
@@ -90,7 +91,12 @@ public class SessionAuthFilter extends OncePerRequestFilter {
             return;
         }
         request.setAttribute(CurrentUser.ATTRIBUTE, user.get());
-        chain.doFilter(request, response);
+        UserContext.set(user.get().id());
+        try {
+            chain.doFilter(request, response);
+        } finally {
+            UserContext.clear();
+        }
     }
 
     /** 校验 Host：默认允许本机，配置项可加公网域名/IP。 */

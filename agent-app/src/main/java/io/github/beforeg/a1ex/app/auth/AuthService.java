@@ -6,6 +6,7 @@ import io.github.beforeg.a1ex.infra.auth.SessionTokens;
 import io.github.beforeg.a1ex.infra.auth.UserRepository;
 import io.github.beforeg.a1ex.infra.auth.UserRole;
 import io.github.beforeg.a1ex.infra.auth.UserSessionRepository;
+import io.github.beforeg.a1ex.infra.db.UserDatabaseRegistry;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
@@ -38,6 +39,7 @@ public class AuthService {
     private final UserRepository users;
     private final UserSessionRepository sessions;
     private final AuthRateLimiter limiter;
+    private final UserDatabaseRegistry databases;
     private final Duration sessionTtl;
 
     /** 保证「第一个注册者」判断与创建是原子的。 */
@@ -47,10 +49,12 @@ public class AuthService {
             UserRepository users,
             UserSessionRepository sessions,
             AuthRateLimiter limiter,
+            UserDatabaseRegistry databases,
             @Value("${a1ex.auth.session-days:7}") long sessionDays) {
         this.users = users;
         this.sessions = sessions;
         this.limiter = limiter;
+        this.databases = databases;
         this.sessionTtl = Duration.ofDays(Math.max(1, sessionDays));
     }
 
@@ -77,6 +81,10 @@ public class AuthService {
             }
             UserRole role = users.count() == 0 ? UserRole.ADMIN : UserRole.USER;
             AppUser user = users.create(normalized, PasswordHasher.hash(password), display, role);
+            if (role == UserRole.ADMIN) {
+                // 第一个管理员沿用中心库，老数据不用迁移
+                databases.assignLegacyAdmin(user.id());
+            }
             limiter.recordRegistration(ip);
             log.info("新账号注册：{}（{}）", user.username(), user.role().code());
             return new Result(user, newSession(user), role == UserRole.ADMIN);

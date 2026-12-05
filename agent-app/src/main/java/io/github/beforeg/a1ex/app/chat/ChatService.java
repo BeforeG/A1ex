@@ -34,6 +34,7 @@ import io.github.beforeg.a1ex.core.tool.ToolGate;
 import io.github.beforeg.a1ex.core.tool.ToolPreview;
 import io.github.beforeg.a1ex.core.tool.ToolRegistry;
 import io.github.beforeg.a1ex.infra.conversation.MessageRepository;
+import io.github.beforeg.a1ex.infra.db.UserContext;
 import io.github.beforeg.a1ex.infra.image.MessageImageRepository;
 import io.github.beforeg.a1ex.infra.plan.PlanRepository;
 import io.github.beforeg.a1ex.infra.plan.PlanStatus;
@@ -164,6 +165,7 @@ public class ChatService {
         if (content == null || content.isBlank()) {
             throw new IllegalArgumentException("消息不能为空");
         }
+        String userId = UserContext.require();
         List<ImageStore.Stored> storedImages = imageStore.saveAll(images);
         conversations.get(conversationId);
         var userMessage = conversations.appendUserMessage(conversationId, content);
@@ -178,14 +180,16 @@ public class ChatService {
         }
 
         SseEmitter emitter = new SseEmitter(0L);
-        ChatRun run = new ChatRun(conversationId, emitter, content, planMode, storedImages);
+        ChatRun run = new ChatRun(conversationId, emitter, content, planMode, storedImages, userId);
         runs.put(conversationId, run);
         emitter.onCompletion(() -> runs.remove(conversationId, run));
         emitter.onTimeout(() -> {
             run.cancel();
             runs.remove(conversationId, run);
         });
-        Thread.ofVirtual().name("chat-" + conversationId).start(() -> run(run));
+        Thread.ofVirtual()
+                .name("chat-" + conversationId)
+                .start(() -> UserContext.runAs(userId, () -> run(run)));
         return emitter;
     }
 
@@ -247,7 +251,7 @@ public class ChatService {
                     Map.of("messageId", saved.id(), "status", status, "cancelled", cancelled));
             if ("complete".equals(status) && !content.isEmpty()) {
                 // 回答已经发完，再异步提炼长期记忆，失败不影响对话
-                memoryExtraction.extractAsync(run.userContent, content.toString());
+                memoryExtraction.extractAsync(run.userId, run.userContent, content.toString());
             }
         } catch (RuntimeException e) {
             log.warn("对话中断：{}", e.getMessage());
@@ -449,15 +453,18 @@ public class ChatService {
             throw new IllegalArgumentException("这份计划没有待执行的步骤");
         }
         planRepository.updateStatus(planId, PlanStatus.RUNNING);
+        String userId = UserContext.require();
         SseEmitter emitter = new SseEmitter(0L);
-        ChatRun run = new ChatRun(conversationId, emitter, plan.goal(), true, List.of());
+        ChatRun run = new ChatRun(conversationId, emitter, plan.goal(), true, List.of(), userId);
         runs.put(conversationId, run);
         emitter.onCompletion(() -> runs.remove(conversationId, run));
         emitter.onTimeout(() -> {
             run.cancel();
             runs.remove(conversationId, run);
         });
-        Thread.ofVirtual().name("plan-resume-" + planId).start(() -> resume(run, plan));
+        Thread.ofVirtual()
+                .name("plan-resume-" + planId)
+                .start(() -> UserContext.runAs(userId, () -> resume(run, plan)));
         return emitter;
     }
 
@@ -908,6 +915,7 @@ public class ChatService {
         private final String userContent;
         private final boolean planMode;
         private final List<ImageStore.Stored> images;
+        private final String userId;
         private final SseEmitter emitter;
         private final AtomicBoolean cancelled = new AtomicBoolean(false);
         private final CompletableFuture<Void> finished = new CompletableFuture<>();
@@ -919,12 +927,14 @@ public class ChatService {
                 SseEmitter emitter,
                 String userContent,
                 boolean planMode,
-                List<ImageStore.Stored> images) {
+                List<ImageStore.Stored> images,
+                String userId) {
             this.conversationId = conversationId;
             this.emitter = emitter;
             this.userContent = userContent;
             this.planMode = planMode;
             this.images = images == null ? List.of() : List.copyOf(images);
+            this.userId = userId;
         }
 
         void addModelCall() {

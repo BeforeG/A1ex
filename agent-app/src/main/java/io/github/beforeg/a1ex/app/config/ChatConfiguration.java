@@ -16,7 +16,7 @@ import io.github.beforeg.a1ex.core.tool.ToolRegistry;
 import io.github.beforeg.a1ex.infra.config.DataDirectory;
 import io.github.beforeg.a1ex.infra.conversation.MessageRepository;
 import io.github.beforeg.a1ex.infra.image.MessageImageRepository;
-import io.github.beforeg.a1ex.infra.knowledge.EmbeddingIndex;
+import io.github.beforeg.a1ex.infra.knowledge.KnowledgeIndex;
 import io.github.beforeg.a1ex.infra.knowledge.TextEmbedder;
 import io.github.beforeg.a1ex.infra.model.DeepSeekModelProvider;
 import io.github.beforeg.a1ex.infra.plan.PlanRepository;
@@ -98,8 +98,8 @@ public class ChatConfiguration {
     /** 知识库检索：问题向量在内存索引里找资料，注入到对话的系统提示里。 */
     @Bean
     public KnowledgeRetriever knowledgeRetriever(
-            EmbeddingIndex embeddingIndex, ObjectProvider<TextEmbedder> textEmbedder) {
-        return new KnowledgeRetriever(embeddingIndex, textEmbedder::getObject);
+            KnowledgeIndex knowledgeIndex, ObjectProvider<TextEmbedder> textEmbedder) {
+        return new KnowledgeRetriever(knowledgeIndex, textEmbedder::getObject);
     }
 
     @Bean
