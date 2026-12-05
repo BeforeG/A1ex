@@ -65,7 +65,8 @@ class SessionAuthFilterTest {
     }
 
     private static SessionAuthFilter filter() {
-        return new SessionAuthFilter(null, null, Set.of(), Set.of(), java.time.Duration.ofDays(7));
+        return new SessionAuthFilter(
+                null, null, Set.of(), Set.of(), java.time.Duration.ofDays(7), false);
     }
 
     private static MockHttpServletRequest request(String host, String origin) {

@@ -44,20 +44,30 @@ public class SecurityConfiguration {
         return new AuthRateLimiter();
     }
 
+    /** 真实客户端 IP 解析（反向代理后用）。 */
+    @Bean
+    public io.github.beforeg.a1ex.app.security.ClientIpResolver clientIpResolver(
+            @Value("${a1ex.security.trusted-proxies:}") String trustedProxies) {
+        return new io.github.beforeg.a1ex.app.security.ClientIpResolver(
+                io.github.beforeg.a1ex.app.security.ClientIpResolver.parse(trustedProxies));
+    }
+
     @Bean
     public FilterRegistrationBean<SessionAuthFilter> sessionAuthFilter(
             UserRepository users,
             UserSessionRepository sessions,
             @Value("${a1ex.security.allowed-hosts:}") String allowedHosts,
             @Value("${a1ex.security.allowed-origins:}") String allowedOrigins,
-            @Value("${a1ex.auth.session-days:7}") long sessionDays) {
+            @Value("${a1ex.auth.session-days:7}") long sessionDays,
+            @Value("${a1ex.security.hsts-enabled:false}") boolean hstsEnabled) {
         SessionAuthFilter filter =
                 new SessionAuthFilter(
                         users,
                         sessions,
                         split(allowedHosts),
                         split(allowedOrigins),
-                        Duration.ofDays(Math.max(1, sessionDays)));
+                        Duration.ofDays(Math.max(1, sessionDays)),
+                        hstsEnabled);
         FilterRegistrationBean<SessionAuthFilter> registration =
                 new FilterRegistrationBean<>(filter);
         registration.addUrlPatterns("/*");
