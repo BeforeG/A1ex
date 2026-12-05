@@ -149,6 +149,8 @@ Vue 用「响应式」代替手动刷新界面：**只要改了 `ref`/`computed`
 
 用 Java 类比：这和多步工具确认是同一套「挂起-恢复」机制——后端在 `Future` 上等（`PlanApprovalService.await`），前端点按钮相当于调 `future.complete(true/false)`；步骤列表就是普通的 `List<record>` 状态渲染，不需要额外的状态机。
 
+计划的步骤状态会落库（M6-2），所以中断后还能续跑：打开会话时 `stores/chat.ts` 调 `GET /api/conversations/{id}/plans` 找 `status=suspended` 且还有 pending 步骤的计划，存进 `suspendedPlan`；`ChatView.vue` 顶部显示「上次的计划没有执行完 + 继续执行」按钮，点击走 `POST .../plans/{planId}/resume` 的 SSE 流（和聊天共用同一个事件解析器），只跑没完成的步骤。用 Java 类比：这相当于一个 `@Scheduled` 任务的断点续跑——状态存在数据库里，重启后从 `status=pending` 的那步继续，而不是从头再来。
+
 ## 怎么跑
 
 ```bash

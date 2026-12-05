@@ -159,6 +159,20 @@ const lastAssistantId = computed(() => {
 
     <section class="main">
       <el-alert v-if="chat.error" type="error" :title="chat.error" :closable="false" show-icon />
+      <el-alert
+        v-if="chat.suspendedPlan"
+        class="resume-banner"
+        type="warning"
+        :closable="false"
+        show-icon
+      >
+        <div class="resume-row">
+          <span>上次的计划没有执行完：{{ chat.suspendedPlan.goal }}</span>
+          <el-button size="small" type="primary" :loading="chat.streaming" @click="chat.resume()">
+            继续执行
+          </el-button>
+        </div>
+      </el-alert>
 
       <el-scrollbar ref="scroller" class="messages">
         <div v-for="message in visibleMessages" :key="message.id" class="message" :class="message.role">
@@ -402,6 +416,12 @@ const lastAssistantId = computed(() => {
   margin: 8px 0 0;
   color: #909399;
   font-size: 12px;
+}
+
+.resume-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .knowledge-empty {

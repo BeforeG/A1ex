@@ -8,6 +8,8 @@ import {
   deleteConversation,
   listConversations,
   listMessages,
+  listPlans,
+  resumePlan,
   stopGeneration,
   streamChat,
 } from '@/api/chat'
@@ -17,6 +19,8 @@ vi.mock('@/api/chat', () => ({
   listConversations: vi.fn(),
   createConversation: vi.fn(),
   listMessages: vi.fn(),
+  listPlans: vi.fn(),
+  resumePlan: vi.fn(),
   deleteConversation: vi.fn(),
   stopGeneration: vi.fn(),
   streamChat: vi.fn(),
@@ -38,6 +42,8 @@ describe('chat store', () => {
     vi.mocked(listConversations).mockReset()
     vi.mocked(createConversation).mockReset()
     vi.mocked(listMessages).mockReset()
+    vi.mocked(listPlans).mockReset().mockResolvedValue([])
+    vi.mocked(resumePlan).mockReset()
     vi.mocked(deleteConversation).mockReset()
     vi.mocked(stopGeneration).mockReset()
     vi.mocked(streamChat).mockReset()
@@ -322,5 +328,36 @@ describe('chat store', () => {
     expect(approvePlan).toHaveBeenCalledWith('p1', false)
     expect(store.planCancelled).toBe(true)
     expect(store.pendingPlan).toBeNull()
+  })
+
+  it('发现被中断的计划，续跑时调用续跑接口', async () => {
+    vi.mocked(listConversations).mockResolvedValue([conversation])
+    vi.mocked(listMessages).mockResolvedValue([])
+    const suspended = {
+      id: 'p1',
+      goal: '整理项目笔记',
+      status: 'suspended' as const,
+      resumable: true,
+      createdAt: '2026-12-01T10:00:00Z',
+      steps: [],
+    }
+    vi.mocked(listPlans)
+      .mockResolvedValueOnce([suspended])
+      .mockResolvedValue([])
+    vi.mocked(resumePlan).mockImplementation(async (_conversationId, _planId, handlers) => {
+      handlers.onPlanStep?.({ index: 2, title: '第二步', status: 'done' })
+      handlers.onDone?.({ messageId: 'm2', status: 'complete', cancelled: false })
+    })
+
+    const store = useChatStore()
+    await store.loadConversations()
+    await store.select('c1')
+
+    expect(store.suspendedPlan?.id).toBe('p1')
+
+    await store.resume()
+
+    expect(resumePlan).toHaveBeenCalledWith('c1', 'p1', expect.anything())
+    expect(store.suspendedPlan).toBeNull()
   })
 })

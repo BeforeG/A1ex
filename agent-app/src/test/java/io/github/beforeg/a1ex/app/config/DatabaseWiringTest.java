@@ -55,7 +55,7 @@ class DatabaseWiringTest {
                                     .single();
 
                     assertThat(conversations).isZero();
-                    assertThat(migrations).isEqualTo(1L);
+                    assertThat(migrations).isEqualTo(2L);
                 });
     }
 
@@ -92,7 +92,7 @@ class DatabaseWiringTest {
                                     .single();
 
                     assertThat(model).isEqualTo("deepseek-flash");
-                    assertThat(migrations).isEqualTo(1L);
+                    assertThat(migrations).isEqualTo(2L);
                 });
     }
 

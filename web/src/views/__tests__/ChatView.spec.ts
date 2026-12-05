@@ -3,7 +3,14 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import ElementPlus from 'element-plus'
 
-import { approvePlan, approveTool, listConversations, listMessages } from "@/api/chat"
+import {
+  approvePlan,
+  approveTool,
+  listConversations,
+  listMessages,
+  listPlans,
+  resumePlan,
+} from "@/api/chat"
 import { useChatStore } from '@/stores/chat'
 import ChatView from '@/views/ChatView.vue'
 
@@ -11,6 +18,8 @@ vi.mock('@/api/chat', () => ({
   listConversations: vi.fn(),
   createConversation: vi.fn(),
   listMessages: vi.fn(),
+  listPlans: vi.fn(),
+  resumePlan: vi.fn(),
   deleteConversation: vi.fn(),
   stopGeneration: vi.fn(),
   streamChat: vi.fn(),
@@ -35,6 +44,7 @@ describe('ChatView 工具确认弹窗', () => {
     vi.mocked(listMessages).mockReset()
     vi.mocked(listConversations).mockResolvedValue([])
     vi.mocked(listMessages).mockResolvedValue([])
+    vi.mocked(listPlans).mockResolvedValue([])
     approveMock.mockReset()
     approveMock.mockResolvedValue({ applied: true })
     approvePlanMock.mockReset()
@@ -161,6 +171,36 @@ describe('ChatView 工具确认弹窗', () => {
     await flushPromises()
 
     expect(approvePlanMock).toHaveBeenCalledWith('p1', true)
+    wrapper.unmount()
+  })
+
+  it('有中断的计划时显示提示，点继续执行调用续跑接口', async () => {
+    const store = useChatStore()
+    store.currentId = 'c1'
+    store.suspendedPlan = {
+      id: 'plan-1',
+      goal: '整理项目笔记',
+      status: 'suspended',
+      resumable: true,
+      createdAt: '2026-12-01T10:00:00Z',
+      steps: [],
+    }
+    vi.mocked(resumePlan).mockImplementation(async (_conversationId, _planId, handlers) => {
+      handlers.onDone?.({ messageId: 'm2', status: 'complete', cancelled: false })
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('上次的计划没有执行完')
+    expect(wrapper.text()).toContain('整理项目笔记')
+
+    const button = wrapper.findAll('button').find((item) => item.text() === '继续执行')
+    expect(button).toBeTruthy()
+    await button!.trigger('click')
+    await flushPromises()
+
+    expect(resumePlan).toHaveBeenCalledWith('c1', 'plan-1', expect.anything())
     wrapper.unmount()
   })
 })

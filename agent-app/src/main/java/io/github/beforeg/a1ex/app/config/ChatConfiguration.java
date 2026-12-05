@@ -17,6 +17,7 @@ import io.github.beforeg.a1ex.infra.conversation.MessageRepository;
 import io.github.beforeg.a1ex.infra.knowledge.EmbeddingIndex;
 import io.github.beforeg.a1ex.infra.knowledge.TextEmbedder;
 import io.github.beforeg.a1ex.infra.model.DeepSeekModelProvider;
+import io.github.beforeg.a1ex.infra.plan.PlanRepository;
 import io.github.beforeg.a1ex.infra.security.ApiKeyStore;
 import io.github.beforeg.a1ex.infra.settings.KnowledgeSettings;
 import io.github.beforeg.a1ex.infra.settings.SettingsRepository;
@@ -113,7 +114,8 @@ public class ChatConfiguration {
             MemoryExtractionService memoryExtraction,
             MemoryProfileService memoryProfile,
             PlanService planService,
-            PlanApprovalService planApprovals) {
+            PlanApprovalService planApprovals,
+            PlanRepository planRepository) {
         return new ChatService(
                 conversationService,
                 messageRepository,
@@ -127,6 +129,7 @@ public class ChatConfiguration {
                 memoryExtraction,
                 memoryProfile,
                 planService,
-                planApprovals);
+                planApprovals,
+                planRepository);
     }
 }
