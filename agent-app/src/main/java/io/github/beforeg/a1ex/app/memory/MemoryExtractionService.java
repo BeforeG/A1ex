@@ -6,6 +6,7 @@ import dev.langchain4j.model.chat.ChatModel;
 import io.github.beforeg.a1ex.app.chat.ModelSettingsResolver;
 import io.github.beforeg.a1ex.core.model.ModelProvider;
 import io.github.beforeg.a1ex.core.model.ModelSettings;
+import io.github.beforeg.a1ex.infra.db.UserContext;
 import io.github.beforeg.a1ex.infra.memory.MemoryException;
 import io.github.beforeg.a1ex.infra.memory.MemoryKind;
 import io.github.beforeg.a1ex.infra.memory.MemoryRepository;
@@ -64,19 +65,19 @@ public class MemoryExtractionService {
      * @param userContent 用户这一轮说的话
      * @param assistantContent 助手的回答
      */
-    public void extractAsync(String userContent, String assistantContent) {
-        if (!memorySettings.isEnabled()) {
-            return;
-        }
+    public void extractAsync(String userId, String userContent, String assistantContent) {
         Thread.ofVirtual()
                 .name("memory-extract")
-                .start(() -> {
-                    try {
-                        extract(userContent, assistantContent);
-                    } catch (RuntimeException e) {
-                        log.warn("记忆提取失败：{}", e.getMessage());
-                    }
-                });
+                .start(() ->
+                        UserContext.runAs(
+                                userId,
+                                () -> {
+                                    try {
+                                        extract(userContent, assistantContent);
+                                    } catch (RuntimeException e) {
+                                        log.warn("记忆提取失败：{}", e.getMessage());
+                                    }
+                                }));
     }
 
     /**

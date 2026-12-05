@@ -56,6 +56,10 @@ public class ScheduledTaskService {
     private final ToolRegistry tools;
     private final PermissionPolicy permissionPolicy;
     private final NotificationService notifications;
+
+    /** 中心库里的账号列表：定时任务要按账号逐个执行，读写各自的库。 */
+    private final io.github.beforeg.a1ex.infra.auth.UserRepository authUsers;
+
     private final AtomicBoolean executing = new AtomicBoolean(false);
 
     public ScheduledTaskService(
@@ -63,12 +67,14 @@ public class ScheduledTaskService {
             ModelSettingsResolver resolver,
             ToolRegistry tools,
             PermissionPolicy permissionPolicy,
-            NotificationService notifications) {
+            NotificationService notifications,
+            io.github.beforeg.a1ex.infra.auth.UserRepository authUsers) {
         this.tasks = tasks;
         this.resolver = resolver;
         this.tools = tools;
         this.permissionPolicy = permissionPolicy;
         this.notifications = notifications;
+        this.authUsers = authUsers;
     }
 
     /** 定时扫描入口。 */
@@ -87,11 +93,23 @@ public class ScheduledTaskService {
             return 0;
         }
         try {
-            List<ScheduledTask> due = tasks.due(Instant.now());
-            for (ScheduledTask task : due) {
-                execute(task);
+            int executed = 0;
+            for (var user : authUsers.list()) {
+                if (!user.enabled()) {
+                    continue;
+                }
+                executed +=
+                        io.github.beforeg.a1ex.infra.db.UserContext.callAs(
+                                user.id(),
+                                () -> {
+                                    List<ScheduledTask> due = tasks.due(Instant.now());
+                                    for (ScheduledTask task : due) {
+                                        execute(task);
+                                    }
+                                    return due.size();
+                                });
             }
-            return due.size();
+            return executed;
         } finally {
             executing.set(false);
         }

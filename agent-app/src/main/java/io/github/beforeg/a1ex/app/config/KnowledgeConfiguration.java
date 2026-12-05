@@ -4,7 +4,6 @@ import dev.langchain4j.model.embedding.onnx.bgesmallzhv15q.BgeSmallZhV15Quantize
 import io.github.beforeg.a1ex.infra.db.DatabaseMigrator;
 import io.github.beforeg.a1ex.infra.knowledge.DocumentRepository;
 import io.github.beforeg.a1ex.infra.knowledge.DocumentTextParser;
-import io.github.beforeg.a1ex.infra.knowledge.EmbeddingIndex;
 import io.github.beforeg.a1ex.infra.knowledge.KnowledgeImportService;
 import io.github.beforeg.a1ex.infra.knowledge.KnowledgeIndex;
 import io.github.beforeg.a1ex.infra.knowledge.LocalTextEmbedder;
@@ -33,27 +32,16 @@ public class KnowledgeConfiguration {
         return new DocumentTextParser();
     }
 
-    /** 内存向量索引。数据本身在 SQLite 里，这里只是启动后重建的一份查询副本。 */
-    @Bean
-    public EmbeddingIndex embeddingIndex() {
-        return new EmbeddingIndex();
-    }
-
     /**
-     * 知识库索引门面。创建时把库里已有的向量全部载入内存，所以先把迁移跑完（依赖 {@link DatabaseMigrator}）。
+     * 知识库索引门面。多用户版按账号懒加载内存索引（第一次用到某账号的知识库时从它的库里读向量并载入）。
      *
      * <p>旧版本导入的切块没有向量，载入时会跳过；它们会出现在 {@code /api/knowledge/status} 的 {@code chunksWithoutEmbedding}
      * 里，删除后重新导入即可补上。
      */
     @Bean
     public KnowledgeIndex knowledgeIndex(
-            DocumentRepository documentRepository,
-            EmbeddingIndex embeddingIndex,
-            DatabaseMigrator databaseMigrator) {
-        KnowledgeIndex index = new KnowledgeIndex(documentRepository, embeddingIndex);
-        int loaded = index.loadFromDatabase();
-        log.info("知识库索引已载入 {} 个切块", loaded);
-        return index;
+            DocumentRepository documentRepository, DatabaseMigrator databaseMigrator) {
+        return new KnowledgeIndex(documentRepository);
     }
 
     /**

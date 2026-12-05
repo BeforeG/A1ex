@@ -13,6 +13,7 @@ import java.util.stream.Collectors;
 import javax.sql.DataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -27,13 +28,14 @@ public class SecurityConfiguration {
     private static final Logger log = LoggerFactory.getLogger(SecurityConfiguration.class);
 
     @Bean
-    public UserRepository userRepository(DataSource dataSource, DatabaseMigrator migrator) {
+    public UserRepository userRepository(
+            @Qualifier("authDataSource") DataSource dataSource, DatabaseMigrator migrator) {
         return new UserRepository(dataSource);
     }
 
     @Bean
     public UserSessionRepository userSessionRepository(
-            DataSource dataSource, DatabaseMigrator migrator) {
+            @Qualifier("authDataSource") DataSource dataSource, DatabaseMigrator migrator) {
         return new UserSessionRepository(dataSource);
     }
 

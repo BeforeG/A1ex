@@ -97,7 +97,17 @@ public final class KnowledgeImportService {
         JobState state = new JobState(id, copy.size());
         jobs.put(id, state);
         trimOldJobs();
-        Thread.ofVirtual().name("kb-import-" + id).start(() -> run(state, copy));
+        String userId = io.github.beforeg.a1ex.infra.db.UserContext.current().orElse(null);
+        Thread.ofVirtual()
+                .name("kb-import-" + id)
+                .start(() -> {
+                    if (userId == null) {
+                        run(state, copy);
+                    } else {
+                        io.github.beforeg.a1ex.infra.db.UserContext.runAs(
+                                userId, () -> run(state, copy));
+                    }
+                });
         return state.snapshot();
     }
 

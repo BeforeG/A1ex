@@ -16,7 +16,7 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
  * <p>所有向量在写入时归一化，检索时把查询向量也归一化，于是「余弦相似度」退化成一次点积， 分数范围 [-1, 1]，越大越相近。写入（导入、删除）加写锁，检索加读锁；切块数量在几千到几万级别，
  * 直接全量比较就够快，不需要近似索引。
  */
-public final class EmbeddingIndex {
+public final class EmbeddingIndex implements VectorSearch {
 
     /**
      * 一条检索命中。切块在索引里的 key 是「文档 id + 序号」，检索结果只需要正文和来源文档， 所以不把内部 key 暴露出去。
@@ -132,6 +132,11 @@ public final class EmbeddingIndex {
         } finally {
             lock.readLock().unlock();
         }
+    }
+
+    @Override
+    public int indexedChunks() {
+        return size();
     }
 
     /** 索引里当前的切块数。 */

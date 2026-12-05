@@ -2,6 +2,7 @@ package io.github.beforeg.a1ex.app.chat;
 
 import io.github.beforeg.a1ex.infra.knowledge.EmbeddingIndex;
 import io.github.beforeg.a1ex.infra.knowledge.TextEmbedder;
+import io.github.beforeg.a1ex.infra.knowledge.VectorSearch;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -33,10 +34,10 @@ public final class KnowledgeRetriever {
     public record Snippet(
             int index, String documentId, String title, String content, double score) {}
 
-    private final EmbeddingIndex index;
+    private final VectorSearch index;
     private final Supplier<TextEmbedder> embedder;
 
-    public KnowledgeRetriever(EmbeddingIndex index, Supplier<TextEmbedder> embedder) {
+    public KnowledgeRetriever(VectorSearch index, Supplier<TextEmbedder> embedder) {
         this.index = index;
         this.embedder = embedder;
     }
@@ -48,7 +49,7 @@ public final class KnowledgeRetriever {
      * @return 按相似度从高到低、编号从 1 开始的资料；没有相关知识时返回空列表
      */
     public List<Snippet> retrieve(String question) {
-        if (question == null || question.isBlank() || index.size() == 0) {
+        if (question == null || question.isBlank() || index.indexedChunks() == 0) {
             return List.of();
         }
         List<EmbeddingIndex.Hit> hits = index.search(embedder.get().embed(question), TOP_K);
