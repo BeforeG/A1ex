@@ -6,11 +6,13 @@ import ElementPlus from 'element-plus'
 import {
   approvePlan,
   approveTool,
+  listConversationImages,
   listConversations,
   listMessages,
   listPlans,
   resumePlan,
-} from "@/api/chat"
+} from '@/api/chat'
+import { fetchCapabilities } from '@/api/client'
 import { useChatStore } from '@/stores/chat'
 import ChatView from '@/views/ChatView.vue'
 
@@ -18,6 +20,7 @@ vi.mock('@/api/chat', () => ({
   listConversations: vi.fn(),
   createConversation: vi.fn(),
   listMessages: vi.fn(),
+  listConversationImages: vi.fn(),
   listPlans: vi.fn(),
   resumePlan: vi.fn(),
   deleteConversation: vi.fn(),
@@ -26,6 +29,10 @@ vi.mock('@/api/chat', () => ({
   renameConversation: vi.fn(),
   approveTool: vi.fn(),
   approvePlan: vi.fn(),
+}))
+
+vi.mock('@/api/client', () => ({
+  fetchCapabilities: vi.fn(),
 }))
 
 const approveMock = vi.mocked(approveTool)
@@ -44,7 +51,9 @@ describe('ChatView 工具确认弹窗', () => {
     vi.mocked(listMessages).mockReset()
     vi.mocked(listConversations).mockResolvedValue([])
     vi.mocked(listMessages).mockResolvedValue([])
+    vi.mocked(listConversationImages).mockResolvedValue({})
     vi.mocked(listPlans).mockResolvedValue([])
+    vi.mocked(fetchCapabilities).mockReset().mockResolvedValue({ images: true })
     approveMock.mockReset()
     approveMock.mockResolvedValue({ applied: true })
     approvePlanMock.mockReset()

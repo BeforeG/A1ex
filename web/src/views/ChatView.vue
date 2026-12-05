@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 
-import type { ApprovalPayload } from '@/api/chat'
+import type { ApprovalPayload, ChatImageInput } from '@/api/chat'
+import { fetchCapabilities } from '@/api/client'
 import SourceList from '@/components/SourceList.vue'
 import { useChatStore } from '@/stores/chat'
 import { renderMarkdown } from '@/utils/markdown'
@@ -9,7 +10,21 @@ import { renderMarkdown } from '@/utils/markdown'
 const chat = useChatStore()
 const draft = ref('')
 
-const canSend = computed(() => draft.value.trim().length > 0 && !chat.streaming)
+/** 待发送的图片：带上本地预览地址，发出去之后清空。 */
+interface PendingImage extends ChatImageInput {
+  previewUrl: string
+}
+
+const pendingImages = ref<PendingImage[]>([])
+const supportsImages = ref(true)
+const imageInput = ref<HTMLInputElement | null>(null)
+const MAX_IMAGES = 4
+const MAX_BYTES = 4 * 1024 * 1024
+const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp']
+
+const canSend = computed(
+  () => (draft.value.trim().length > 0 || pendingImages.value.length > 0) && !chat.streaming,
+)
 
 const approval = computed(() => chat.pendingApproval)
 const approvalVisible = computed(() => chat.pendingApproval !== null)
@@ -20,6 +35,11 @@ const diffLines = computed(() => {
 })
 
 onMounted(async () => {
+  try {
+    supportsImages.value = (await fetchCapabilities()).images
+  } catch {
+    supportsImages.value = false
+  }
   await chat.loadConversations()
   if (chat.conversations.length > 0) {
     await chat.select(chat.conversations[0]!.id)
@@ -31,13 +51,72 @@ watch(
   () => undefined,
 )
 
+/** 把 File 读成 base64，再放进待发送列表。 */
+function addImageFile(file: File): void {
+  if (!supportsImages.value) {
+    return
+  }
+  if (pendingImages.value.length >= MAX_IMAGES) {
+    chat.error = `一条消息最多附 ${MAX_IMAGES} 张图片`
+    return
+  }
+  if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+    chat.error = '只支持 PNG / JPEG / WebP 图片'
+    return
+  }
+  if (file.size > MAX_BYTES) {
+    chat.error = '单张图片不能超过 4 MB'
+    return
+  }
+  const reader = new FileReader()
+  reader.onload = () => {
+    const result = String(reader.result ?? '')
+    const data = result.substring(result.indexOf(',') + 1)
+    pendingImages.value = [
+      ...pendingImages.value,
+      { mimeType: file.type, data, previewUrl: result },
+    ]
+  }
+  reader.readAsDataURL(file)
+}
+
+function onPickImages(event: Event): void {
+  const input = event.target as HTMLInputElement
+  for (const file of Array.from(input.files ?? [])) {
+    addImageFile(file)
+  }
+  input.value = ''
+}
+
+function onPaste(event: ClipboardEvent): void {
+  const items = event.clipboardData?.items ?? []
+  for (const item of Array.from(items)) {
+    if (item.type.startsWith('image/')) {
+      const file = item.getAsFile()
+      if (file) {
+        event.preventDefault()
+        addImageFile(file)
+      }
+    }
+  }
+}
+
+function removeImage(index: number): void {
+  pendingImages.value = pendingImages.value.filter((_, position) => position !== index)
+}
+
 async function onSend(): Promise<void> {
   if (!canSend.value) {
     return
   }
   const content = draft.value
+  const images = pendingImages.value.map((image) => ({
+    mimeType: image.mimeType,
+    data: image.data,
+  }))
   draft.value = ''
-  await chat.send(content)
+  pendingImages.value = []
+  await chat.send(content, images)
 }
 
 async function onNew(): Promise<void> {
@@ -193,6 +272,14 @@ const planPercentage = computed(() => {
           </el-collapse>
           <!-- 渲染前已经过 DOMPurify 清洗（见 utils/markdown.ts） -->
           <div class="markdown" v-html="renderMarkdown(message.content)"></div>
+          <div v-if="chat.messageImages[message.id]" class="message-images">
+            <img
+              v-for="image in chat.messageImages[message.id]"
+              :key="image.id"
+              :src="`/api/message-images/${image.id}`"
+              alt="消息图片"
+            />
+          </div>
           <SourceList
             v-if="
               message.role === 'ASSISTANT' &&
@@ -260,15 +347,38 @@ const planPercentage = computed(() => {
       </el-scrollbar>
 
       <div class="composer">
+        <div v-if="pendingImages.length > 0" class="pending-images">
+          <div v-for="(image, index) in pendingImages" :key="index" class="pending-image">
+            <img :src="image.previewUrl" alt="待发送图片" />
+            <el-button size="small" text type="danger" @click="removeImage(index)">移除</el-button>
+          </div>
+        </div>
         <el-input
           v-model="draft"
           type="textarea"
           :rows="3"
           resize="none"
-          placeholder="说点什么…（Enter 发送，Shift+Enter 换行）"
+          placeholder="说点什么…（Enter 发送，Shift+Enter 换行，可粘贴图片）"
           @keydown.enter.exact.prevent="onSend"
+          @paste="onPaste"
         />
         <div class="composer-actions">
+          <el-button
+            size="small"
+            :disabled="!supportsImages || chat.streaming"
+            :title="supportsImages ? '添加图片' : '当前模型不支持图片输入'"
+            @click="imageInput?.click()"
+          >
+            图片
+          </el-button>
+          <input
+            ref="imageInput"
+            class="image-input"
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            multiple
+            @change="onPickImages"
+          />
           <el-checkbox v-model="chat.planMode" :disabled="chat.streaming">计划模式</el-checkbox>
           <el-button v-if="chat.streaming" type="warning" @click="chat.stop()">停止生成</el-button>
           <el-button type="primary" :disabled="!canSend" @click="onSend">发送</el-button>

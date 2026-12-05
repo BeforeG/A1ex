@@ -60,6 +60,29 @@ export interface PlanProgressPayload {
   tokens: number
 }
 
+/** 要随消息发出去的一张图片（base64）。 */
+export interface ChatImageInput {
+  mimeType: string
+  data: string
+}
+
+/** 历史消息附带的一张图片。 */
+export interface MessageImageInfo {
+  id: string
+  ordinal: number
+  mimeType: string
+  sizeBytes: number
+}
+
+/** 某个会话里每条消息附带的图片，key 是 messageId。 */
+export function listConversationImages(
+  conversationId: string,
+): Promise<Record<string, MessageImageInfo[]>> {
+  return json<Record<string, MessageImageInfo[]>>(
+    `/api/conversations/${conversationId}/images`,
+  )
+}
+
 /** 知识库检索到的一条资料，用来在回答下方标注来源。 */
 export interface SourceSnippet {
   index: number
@@ -298,11 +321,12 @@ export async function streamChat(
   content: string,
   handlers: StreamHandlers,
   plan = false,
+  images: ChatImageInput[] = [],
 ): Promise<void> {
   const response = await fetch(`/api/conversations/${conversationId}/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-    body: JSON.stringify({ content, plan }),
+    body: JSON.stringify({ content, plan, images }),
   })
   if (!response.ok || !response.body) {
     throw new Error(`发送失败（HTTP ${response.status}）`)

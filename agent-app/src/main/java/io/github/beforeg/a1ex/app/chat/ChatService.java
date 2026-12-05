@@ -4,7 +4,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
+import dev.langchain4j.data.message.Content;
+import dev.langchain4j.data.message.ImageContent;
 import dev.langchain4j.data.message.SystemMessage;
+import dev.langchain4j.data.message.TextContent;
 import dev.langchain4j.data.message.ToolExecutionResultMessage;
 import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.chat.StreamingChatModel;
@@ -13,6 +16,7 @@ import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.chat.response.PartialThinking;
 import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
 import io.github.beforeg.a1ex.app.conversation.ConversationService;
+import io.github.beforeg.a1ex.app.image.ImageStore;
 import io.github.beforeg.a1ex.app.memory.MemoryExtractionService;
 import io.github.beforeg.a1ex.app.memory.MemoryProfileService;
 import io.github.beforeg.a1ex.app.plan.Plan;
@@ -30,6 +34,7 @@ import io.github.beforeg.a1ex.core.tool.ToolGate;
 import io.github.beforeg.a1ex.core.tool.ToolPreview;
 import io.github.beforeg.a1ex.core.tool.ToolRegistry;
 import io.github.beforeg.a1ex.infra.conversation.MessageRepository;
+import io.github.beforeg.a1ex.infra.image.MessageImageRepository;
 import io.github.beforeg.a1ex.infra.plan.PlanRepository;
 import io.github.beforeg.a1ex.infra.plan.PlanStatus;
 import io.github.beforeg.a1ex.infra.plan.StepStatus;
@@ -104,6 +109,8 @@ public class ChatService {
     private final PlanService planService;
     private final PlanApprovalService planApprovals;
     private final PlanRepository planRepository;
+    private final ImageStore imageStore;
+    private final MessageImageRepository messageImages;
     private final Map<String, ChatRun> runs = new ConcurrentHashMap<>();
 
     public ChatService(
@@ -120,7 +127,9 @@ public class ChatService {
             MemoryProfileService memoryProfile,
             PlanService planService,
             PlanApprovalService planApprovals,
-            PlanRepository planRepository) {
+            PlanRepository planRepository,
+            ImageStore imageStore,
+            MessageImageRepository messageImages) {
         this.conversations = conversations;
         this.messages = messages;
         this.resolver = resolver;
@@ -135,6 +144,8 @@ public class ChatService {
         this.planService = planService;
         this.planApprovals = planApprovals;
         this.planRepository = planRepository;
+        this.imageStore = imageStore;
+        this.messageImages = messageImages;
     }
 
     /**
@@ -145,15 +156,29 @@ public class ChatService {
      * @param planMode 是否先出计划、等用户确认后再分步执行
      * @return SSE 连接
      */
-    public SseEmitter stream(String conversationId, String content, boolean planMode) {
+    public SseEmitter stream(
+            String conversationId,
+            String content,
+            boolean planMode,
+            List<ImageStore.Upload> images) {
         if (content == null || content.isBlank()) {
             throw new IllegalArgumentException("消息不能为空");
         }
+        List<ImageStore.Stored> storedImages = imageStore.saveAll(images);
         conversations.get(conversationId);
-        conversations.appendUserMessage(conversationId, content);
+        var userMessage = conversations.appendUserMessage(conversationId, content);
+        for (int index = 0; index < storedImages.size(); index++) {
+            ImageStore.Stored image = storedImages.get(index);
+            messageImages.save(
+                    userMessage.id(),
+                    index + 1,
+                    image.mimeType(),
+                    image.fileName(),
+                    image.sizeBytes());
+        }
 
         SseEmitter emitter = new SseEmitter(0L);
-        ChatRun run = new ChatRun(conversationId, emitter, content, planMode);
+        ChatRun run = new ChatRun(conversationId, emitter, content, planMode, storedImages);
         runs.put(conversationId, run);
         emitter.onCompletion(() -> runs.remove(conversationId, run));
         emitter.onTimeout(() -> {
@@ -194,6 +219,7 @@ public class ChatService {
                     new ArrayList<>(toLangChain4j(assembleContext(settings, history)));
             injectMemory(run, context);
             injectKnowledge(run, context);
+            injectImages(run, context);
 
             Throwable failure;
             if (run.planMode) {
@@ -238,6 +264,33 @@ public class ChatService {
         } finally {
             run.finish();
             runs.remove(run.conversationId, run);
+        }
+    }
+
+    /**
+     * 把这一轮上传的图片放进当前用户消息里（只带当前消息的图片，历史图片只在界面展示）。
+     *
+     * <p>当前模型不支持图片时直接报错，不发给模型。
+     */
+    private void injectImages(ChatRun run, List<ChatMessage> context) {
+        if (run.images.isEmpty()) {
+            return;
+        }
+        if (!resolver.capabilities().images()) {
+            throw new IllegalArgumentException("当前模型不支持图片输入，请换一个支持图片的模型");
+        }
+        List<Content> contents = new ArrayList<>();
+        contents.add(TextContent.from(run.userContent));
+        for (ImageStore.Stored image : run.images) {
+            contents.add(
+                    new ImageContent(imageStore.readBase64(image.fileName()), image.mimeType()));
+        }
+        UserMessage withImages = UserMessage.from(contents);
+        int last = context.size() - 1;
+        if (last >= 0 && context.get(last) instanceof UserMessage) {
+            context.set(last, withImages);
+        } else {
+            context.add(withImages);
         }
     }
 
@@ -397,7 +450,7 @@ public class ChatService {
         }
         planRepository.updateStatus(planId, PlanStatus.RUNNING);
         SseEmitter emitter = new SseEmitter(0L);
-        ChatRun run = new ChatRun(conversationId, emitter, plan.goal(), true);
+        ChatRun run = new ChatRun(conversationId, emitter, plan.goal(), true, List.of());
         runs.put(conversationId, run);
         emitter.onCompletion(() -> runs.remove(conversationId, run));
         emitter.onTimeout(() -> {
@@ -421,6 +474,7 @@ public class ChatService {
                     new ArrayList<>(toLangChain4j(assembleContext(settings, history)));
             injectMemory(run, context);
             injectKnowledge(run, context);
+            injectImages(run, context);
             context.add(SystemMessage.from(planSystemPrompt(plan)));
 
             Throwable failure = executeStoredSteps(run, model, plan, context, content, thinking);
@@ -853,6 +907,7 @@ public class ChatService {
         private final String conversationId;
         private final String userContent;
         private final boolean planMode;
+        private final List<ImageStore.Stored> images;
         private final SseEmitter emitter;
         private final AtomicBoolean cancelled = new AtomicBoolean(false);
         private final CompletableFuture<Void> finished = new CompletableFuture<>();
@@ -860,11 +915,16 @@ public class ChatService {
         private final AtomicLong estimatedTokens = new AtomicLong();
 
         private ChatRun(
-                String conversationId, SseEmitter emitter, String userContent, boolean planMode) {
+                String conversationId,
+                SseEmitter emitter,
+                String userContent,
+                boolean planMode,
+                List<ImageStore.Stored> images) {
             this.conversationId = conversationId;
             this.emitter = emitter;
             this.userContent = userContent;
             this.planMode = planMode;
+            this.images = images == null ? List.of() : List.copyOf(images);
         }
 
         void addModelCall() {
