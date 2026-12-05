@@ -13,6 +13,7 @@ const canSend = computed(() => draft.value.trim().length > 0 && !chat.streaming)
 
 const approval = computed(() => chat.pendingApproval)
 const approvalVisible = computed(() => chat.pendingApproval !== null)
+const planVisible = computed(() => chat.pendingPlan !== null)
 const diffLines = computed(() => {
   const detail = chat.pendingApproval?.preview?.detail ?? ''
   return detail ? detail.split('\n') : []
@@ -49,6 +50,28 @@ async function onDelete(id: string): Promise<void> {
 
 async function onDecide(approved: boolean): Promise<void> {
   await chat.approve(approved)
+}
+
+async function onDecidePlan(approved: boolean): Promise<void> {
+  await chat.decidePlan(approved)
+}
+
+function planStepLabel(status: string): string {
+  switch (status) {
+    case 'done':
+      return '已完成'
+    case 'failed':
+      return '失败'
+    default:
+      return '执行中'
+  }
+}
+
+function planStepTagType(status: string): 'success' | 'warning' | 'danger' | 'info' {
+  if (status === 'done') {
+    return 'success'
+  }
+  return status === 'failed' ? 'danger' : 'info'
 }
 
 function riskLabel(risk: ApprovalPayload['risk']): string {
@@ -170,6 +193,17 @@ const lastAssistantId = computed(() => {
 
         <div v-if="chat.streaming" class="message assistant">
           <div class="role">A1ex</div>
+          <div v-if="chat.planSteps.length > 0" class="tool-steps">
+            <div v-for="step in chat.planSteps" :key="step.index" class="tool-step">
+              <div class="tool-head">
+                <el-tag size="small" :type="planStepTagType(step.status)">
+                  {{ planStepLabel(step.status) }}
+                </el-tag>
+                <span class="tool-name">第 {{ step.index }} 步</span>
+                <span class="tool-args">{{ step.title }}</span>
+              </div>
+            </div>
+          </div>
           <div v-if="chat.toolSteps.length > 0" class="tool-steps">
             <div v-for="step in chat.toolSteps" :key="step.id" class="tool-step">
               <div class="tool-head">
@@ -206,11 +240,33 @@ const lastAssistantId = computed(() => {
           @keydown.enter.exact.prevent="onSend"
         />
         <div class="composer-actions">
+          <el-checkbox v-model="chat.planMode" :disabled="chat.streaming">计划模式</el-checkbox>
           <el-button v-if="chat.streaming" type="warning" @click="chat.stop()">停止生成</el-button>
           <el-button type="primary" :disabled="!canSend" @click="onSend">发送</el-button>
         </div>
       </div>
     </section>
+
+    <el-dialog
+      :model-value="planVisible"
+      title="确认计划"
+      width="640px"
+      :close-on-click-modal="false"
+      :close-on-press-escape="false"
+      :show-close="false"
+    >
+      <template v-if="chat.pendingPlan">
+        <p class="approval-summary">目标：{{ chat.pendingPlan.goal }}</p>
+        <ol class="plan-steps">
+          <li v-for="(step, index) in chat.pendingPlan.steps" :key="index">{{ step }}</li>
+        </ol>
+        <p class="plan-hint">确认后会按顺序逐步执行，过程中可以随时停止。</p>
+      </template>
+      <template #footer>
+        <el-button @click="onDecidePlan(false)">取消</el-button>
+        <el-button type="primary" @click="onDecidePlan(true)">开始执行</el-button>
+      </template>
+    </el-dialog>
 
     <el-dialog
       :model-value="approvalVisible"
@@ -336,6 +392,18 @@ const lastAssistantId = computed(() => {
   margin-bottom: 6px;
 }
 
+.plan-steps {
+  margin: 8px 0;
+  padding-left: 20px;
+  line-height: 1.8;
+}
+
+.plan-hint {
+  margin: 8px 0 0;
+  color: #909399;
+  font-size: 12px;
+}
+
 .knowledge-empty {
   margin-top: 6px;
   font-size: 12px;
@@ -364,8 +432,13 @@ const lastAssistantId = computed(() => {
 
 .composer-actions {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.composer-actions .el-checkbox {
+  margin-right: auto;
 }
 
 .tool-steps {

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
 import {
+  approvePlan,
   approveTool,
   createConversation,
   deleteConversation,
@@ -21,6 +22,7 @@ vi.mock('@/api/chat', () => ({
   streamChat: vi.fn(),
   renameConversation: vi.fn(),
   approveTool: vi.fn(),
+  approvePlan: vi.fn(),
 }))
 
 const conversation = {
@@ -68,7 +70,7 @@ describe('chat store', () => {
     await store.send('你好')
 
     expect(createConversation).toHaveBeenCalled()
-    expect(streamChat).toHaveBeenCalledWith('c1', '你好', expect.anything())
+    expect(streamChat).toHaveBeenCalledWith('c1', '你好', expect.anything(), false)
     expect(store.streamingContent).toBe('你好')
     expect(store.streaming).toBe(false)
   })
@@ -267,5 +269,58 @@ describe('chat store', () => {
 
     expect(store.sources).toHaveLength(0)
     expect(store.sourcesReceived).toBe(true)
+  })
+
+  it('计划模式：收到计划后确认，步骤状态更新，发送时带上 plan 标记', async () => {
+    vi.mocked(listConversations).mockResolvedValue([conversation])
+    vi.mocked(listMessages).mockResolvedValue([])
+    vi.mocked(approvePlan).mockResolvedValue({ applied: true })
+
+    const store = useChatStore()
+    store.planMode = true
+    vi.mocked(streamChat).mockImplementation(async (_id, _content, handlers) => {
+      handlers.onPlanRequired?.({
+        requestId: 'p1',
+        goal: '整理项目笔记',
+        steps: ['列出文件', '汇总内容'],
+      })
+      expect(store.pendingPlan?.goal).toBe('整理项目笔记')
+      expect(store.planSteps).toHaveLength(2)
+      await store.decidePlan(true)
+      handlers.onPlanStep?.({ index: 1, title: '列出文件', status: 'done' })
+      handlers.onPlanStep?.({ index: 2, title: '汇总内容', status: 'done' })
+      handlers.onDone?.({ messageId: 'm2', status: 'complete', cancelled: false })
+    })
+
+    await store.loadConversations()
+    await store.select('c1')
+    await store.send('帮我整理项目笔记')
+
+    expect(approvePlan).toHaveBeenCalledWith('p1', true)
+    expect(store.pendingPlan).toBeNull()
+    expect(store.planSteps.map((step) => step.status)).toEqual(['done', 'done'])
+    expect(streamChat).toHaveBeenCalledWith('c1', '帮我整理项目笔记', expect.anything(), true)
+  })
+
+  it('取消计划后标记为已取消', async () => {
+    vi.mocked(listConversations).mockResolvedValue([conversation])
+    vi.mocked(listMessages).mockResolvedValue([])
+    vi.mocked(approvePlan).mockResolvedValue({ applied: true })
+
+    const store = useChatStore()
+    vi.mocked(streamChat).mockImplementation(async (_id, _content, handlers) => {
+      handlers.onPlanRequired?.({ requestId: 'p1', goal: '目标', steps: ['一步'] })
+      await store.decidePlan(false)
+      handlers.onPlanRejected?.()
+      handlers.onDone?.({ messageId: 'm2', status: 'complete', cancelled: false })
+    })
+
+    await store.loadConversations()
+    await store.select('c1')
+    await store.send('帮我做点事')
+
+    expect(approvePlan).toHaveBeenCalledWith('p1', false)
+    expect(store.planCancelled).toBe(true)
+    expect(store.pendingPlan).toBeNull()
   })
 })

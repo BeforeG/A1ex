@@ -15,6 +15,10 @@ import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
 import io.github.beforeg.a1ex.app.conversation.ConversationService;
 import io.github.beforeg.a1ex.app.memory.MemoryExtractionService;
 import io.github.beforeg.a1ex.app.memory.MemoryProfileService;
+import io.github.beforeg.a1ex.app.plan.Plan;
+import io.github.beforeg.a1ex.app.plan.PlanApprovalService;
+import io.github.beforeg.a1ex.app.plan.PlanException;
+import io.github.beforeg.a1ex.app.plan.PlanService;
 import io.github.beforeg.a1ex.app.tool.ToolApprovalService;
 import io.github.beforeg.a1ex.core.chat.MessageRole;
 import io.github.beforeg.a1ex.core.context.ContextAssembler;
@@ -84,6 +88,8 @@ public class ChatService {
     private final KnowledgeSettings knowledgeSettings;
     private final MemoryExtractionService memoryExtraction;
     private final MemoryProfileService memoryProfile;
+    private final PlanService planService;
+    private final PlanApprovalService planApprovals;
     private final Map<String, ChatRun> runs = new ConcurrentHashMap<>();
 
     public ChatService(
@@ -97,7 +103,9 @@ public class ChatService {
             KnowledgeRetriever knowledgeRetriever,
             KnowledgeSettings knowledgeSettings,
             MemoryExtractionService memoryExtraction,
-            MemoryProfileService memoryProfile) {
+            MemoryProfileService memoryProfile,
+            PlanService planService,
+            PlanApprovalService planApprovals) {
         this.conversations = conversations;
         this.messages = messages;
         this.resolver = resolver;
@@ -109,6 +117,8 @@ public class ChatService {
         this.knowledgeSettings = knowledgeSettings;
         this.memoryExtraction = memoryExtraction;
         this.memoryProfile = memoryProfile;
+        this.planService = planService;
+        this.planApprovals = planApprovals;
     }
 
     /**
@@ -116,9 +126,10 @@ public class ChatService {
      *
      * @param conversationId 会话 id
      * @param content 用户消息
+     * @param planMode 是否先出计划、等用户确认后再分步执行
      * @return SSE 连接
      */
-    public SseEmitter stream(String conversationId, String content) {
+    public SseEmitter stream(String conversationId, String content, boolean planMode) {
         if (content == null || content.isBlank()) {
             throw new IllegalArgumentException("消息不能为空");
         }
@@ -126,7 +137,7 @@ public class ChatService {
         conversations.appendUserMessage(conversationId, content);
 
         SseEmitter emitter = new SseEmitter(0L);
-        ChatRun run = new ChatRun(conversationId, emitter, content);
+        ChatRun run = new ChatRun(conversationId, emitter, content, planMode);
         runs.put(conversationId, run);
         emitter.onCompletion(() -> runs.remove(conversationId, run));
         emitter.onTimeout(() -> {
@@ -145,6 +156,7 @@ public class ChatService {
         }
         run.cancel();
         approvals.cancelAll(conversationId);
+        planApprovals.cancelAll(conversationId);
         return true;
     }
 
@@ -167,36 +179,11 @@ public class ChatService {
             injectMemory(run, context);
             injectKnowledge(run, context);
 
-            Throwable failure = null;
-            for (int step = 1; step <= MAX_STEPS; step++) {
-                TurnResult turn = streamTurn(run, model, context);
-                if (turn.error() != null) {
-                    failure = turn.error();
-                    break;
-                }
-                content.append(turn.content());
-                thinking.append(turn.thinking());
-                context.add(
-                        AiMessage.builder()
-                                .text(turn.content())
-                                .thinking(turn.thinking())
-                                .toolExecutionRequests(turn.toolRequests())
-                                .build());
-                if (turn.toolRequests().isEmpty()) {
-                    failure = null;
-                    break;
-                }
-                if (step == MAX_STEPS) {
-                    failure = new IllegalStateException("达到步数上限（" + MAX_STEPS + " 步），已停止");
-                    break;
-                }
-                for (ToolExecutionRequest request : turn.toolRequests()) {
-                    ToolExecutionResultMessage result = executeTool(run, request);
-                    context.add(result);
-                }
-                if (run.cancelled()) {
-                    break;
-                }
+            Throwable failure;
+            if (run.planMode) {
+                failure = executePlan(run, model, context, content, thinking);
+            } else {
+                failure = executeLoop(run, model, context, content, thinking);
             }
 
             boolean cancelled = run.cancelled();
@@ -236,6 +223,121 @@ public class ChatService {
             run.finish();
             runs.remove(run.conversationId, run);
         }
+    }
+
+    /** 普通对话：模型 → 工具 → 再问一轮，直到模型不再要工具或到达步数上限。 */
+    private Throwable executeLoop(
+            ChatRun run,
+            StreamingChatModel model,
+            List<ChatMessage> context,
+            StringBuilder content,
+            StringBuilder thinking) {
+        for (int step = 1; step <= MAX_STEPS; step++) {
+            TurnResult turn = streamTurn(run, model, context);
+            if (turn.error() != null) {
+                return turn.error();
+            }
+            content.append(turn.content());
+            thinking.append(turn.thinking());
+            context.add(
+                    AiMessage.builder()
+                            .text(turn.content())
+                            .thinking(turn.thinking())
+                            .toolExecutionRequests(turn.toolRequests())
+                            .build());
+            if (turn.toolRequests().isEmpty()) {
+                return null;
+            }
+            if (step == MAX_STEPS) {
+                return new IllegalStateException("达到步数上限（" + MAX_STEPS + " 步），已停止");
+            }
+            for (ToolExecutionRequest request : turn.toolRequests()) {
+                ToolExecutionResultMessage result = executeTool(run, request);
+                context.add(result);
+            }
+            if (run.cancelled()) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 计划模式：先让模型出结构化计划，等用户确认后按步骤执行。
+     *
+     * <p>计划不合法会重试一次，仍不合法就抛错（不执行）；用户取消时什么都不执行。
+     */
+    private Throwable executePlan(
+            ChatRun run,
+            StreamingChatModel model,
+            List<ChatMessage> baseContext,
+            StringBuilder content,
+            StringBuilder thinking) {
+        Plan plan;
+        try {
+            plan = planService.generate(run.userContent);
+        } catch (PlanException e) {
+            return e;
+        }
+        PlanApprovalService.Request approval = planApprovals.request(run.conversationId, plan);
+        Map<String, Object> planEvent = new LinkedHashMap<>();
+        planEvent.put("requestId", approval.requestId());
+        planEvent.put("goal", plan.goal());
+        planEvent.put("steps", plan.steps());
+        send(run, "plan_required", planEvent);
+        if (!planApprovals.await(approval) || run.cancelled()) {
+            send(run, "plan_rejected", Map.of());
+            content.append("已取消计划。");
+            return null;
+        }
+
+        List<ChatMessage> context = new ArrayList<>(baseContext);
+        context.add(SystemMessage.from(planSystemPrompt(plan)));
+        for (int index = 0; index < plan.steps().size(); index++) {
+            if (run.cancelled()) {
+                return null;
+            }
+            String title = plan.steps().get(index);
+            send(run, "plan_step", stepEvent(index + 1, title, "running"));
+            StringBuilder stepContent = new StringBuilder();
+            StringBuilder stepThinking = new StringBuilder();
+            List<ChatMessage> stepContext = new ArrayList<>(context);
+            stepContext.add(UserMessage.from("现在执行第 " + (index + 1) + " 步：" + title));
+            Throwable failure = executeLoop(run, model, stepContext, stepContent, stepThinking);
+            if (failure != null) {
+                send(run, "plan_step", stepEvent(index + 1, title, "failed"));
+                return failure;
+            }
+            send(run, "plan_step", stepEvent(index + 1, title, "done"));
+            content.append("\n\n**第 ")
+                    .append(index + 1)
+                    .append(" 步：")
+                    .append(title)
+                    .append("**\n\n")
+                    .append(stepContent);
+            thinking.append(stepThinking);
+            context.add(AiMessage.builder().text(stepContent.toString()).build());
+        }
+        return null;
+    }
+
+    private static Map<String, Object> stepEvent(int index, String title, String status) {
+        Map<String, Object> event = new LinkedHashMap<>();
+        event.put("index", index);
+        event.put("title", title);
+        event.put("status", status);
+        return event;
+    }
+
+    private static String planSystemPrompt(Plan plan) {
+        StringBuilder prompt = new StringBuilder();
+        prompt.append("用户已确认以下计划，请按顺序执行。当前只执行我被要求的那一步，不要跳到其它步骤。\n目标：")
+                .append(plan.goal())
+                .append('\n');
+        for (int index = 0; index < plan.steps().size(); index++) {
+            prompt.append(index + 1).append(". ").append(plan.steps().get(index)).append('\n');
+        }
+        return prompt.toString().strip();
     }
 
     private List<io.github.beforeg.a1ex.core.chat.ChatMessage> assembleContext(
@@ -594,14 +696,17 @@ public class ChatService {
     private static final class ChatRun {
         private final String conversationId;
         private final String userContent;
+        private final boolean planMode;
         private final SseEmitter emitter;
         private final AtomicBoolean cancelled = new AtomicBoolean(false);
         private final CompletableFuture<Void> finished = new CompletableFuture<>();
 
-        private ChatRun(String conversationId, SseEmitter emitter, String userContent) {
+        private ChatRun(
+                String conversationId, SseEmitter emitter, String userContent, boolean planMode) {
             this.conversationId = conversationId;
             this.emitter = emitter;
             this.userContent = userContent;
+            this.planMode = planMode;
         }
 
         boolean cancelled() {

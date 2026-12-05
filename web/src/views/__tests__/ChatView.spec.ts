@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import ElementPlus from 'element-plus'
 
-import { approveTool, listConversations, listMessages } from '@/api/chat'
+import { approvePlan, approveTool, listConversations, listMessages } from "@/api/chat"
 import { useChatStore } from '@/stores/chat'
 import ChatView from '@/views/ChatView.vue'
 
@@ -16,9 +16,11 @@ vi.mock('@/api/chat', () => ({
   streamChat: vi.fn(),
   renameConversation: vi.fn(),
   approveTool: vi.fn(),
+  approvePlan: vi.fn(),
 }))
 
 const approveMock = vi.mocked(approveTool)
+const approvePlanMock = vi.mocked(approvePlan)
 
 function mountView() {
   return mount(ChatView, {
@@ -35,6 +37,8 @@ describe('ChatView 工具确认弹窗', () => {
     vi.mocked(listMessages).mockResolvedValue([])
     approveMock.mockReset()
     approveMock.mockResolvedValue({ applied: true })
+    approvePlanMock.mockReset()
+    approvePlanMock.mockResolvedValue({ applied: true })
   })
 
   it('显示改哪个文件、改了什么，点允许后通知后端', async () => {
@@ -132,6 +136,31 @@ describe('ChatView 工具确认弹窗', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('知识库中没有找到相关内容')
+    wrapper.unmount()
+  })
+
+  it('计划模式：展示目标与步骤，点开始执行后通知后端', async () => {
+    const store = useChatStore()
+    store.pendingPlan = {
+      requestId: 'p1',
+      goal: '整理项目笔记',
+      steps: ['列出文件', '汇总内容', '生成笔记'],
+    }
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('确认计划')
+    expect(wrapper.text()).toContain('整理项目笔记')
+    expect(wrapper.text()).toContain('列出文件')
+    expect(wrapper.text()).toContain('汇总内容')
+
+    const start = wrapper.findAll('button').find((button) => button.text() === '开始执行')
+    expect(start).toBeTruthy()
+    await start!.trigger('click')
+    await flushPromises()
+
+    expect(approvePlanMock).toHaveBeenCalledWith('p1', true)
     wrapper.unmount()
   })
 })

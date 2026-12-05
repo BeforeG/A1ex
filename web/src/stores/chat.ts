@@ -2,6 +2,7 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 
 import {
+  approvePlan,
   approveTool,
   createConversation as createConversationApi,
   deleteConversation as deleteConversationApi,
@@ -13,6 +14,8 @@ import {
   type ApprovalPayload,
   type ChatMessage,
   type Conversation,
+  type PlanPayload,
+  type PlanStepPayload,
   type SourceSnippet,
 } from '@/api/chat'
 
@@ -47,6 +50,15 @@ export const useChatStore = defineStore('chat', () => {
   const toolSteps = ref<ToolStep[]>([])
   /** 正在等待用户确认的工具调用。 */
   const pendingApproval = ref<ApprovalPayload | null>(null)
+
+  /** 计划模式开关：打开后先让模型出计划，用户确认后再执行。 */
+  const planMode = ref(false)
+  /** 正在等待确认的计划。 */
+  const pendingPlan = ref<PlanPayload | null>(null)
+  /** 已确认计划的执行状态。 */
+  const planSteps = ref<PlanStepPayload[]>([])
+  /** 用户取消了计划。 */
+  const planCancelled = ref(false)
 
   /** 本轮回答用到的知识库资料（来源引用）。 */
   const sources = ref<SourceSnippet[]>([])
@@ -144,6 +156,9 @@ export const useChatStore = defineStore('chat', () => {
     sources.value = []
     sourcesReceived.value = false
     pendingApproval.value = null
+    pendingPlan.value = null
+    planSteps.value = []
+    planCancelled.value = false
 
     // 先把用户消息显示出来，不用等后端返回
     messages.value = [
@@ -205,13 +220,38 @@ export const useChatStore = defineStore('chat', () => {
           sources.value = payload.snippets
           sourcesReceived.value = true
         },
+        onPlanRequired: (payload) => {
+          pendingPlan.value = payload
+          planSteps.value = payload.steps.map((title, index) => ({
+            index: index + 1,
+            title,
+            status: 'running' as const,
+          }))
+        },
+        onPlanStep: (payload) => {
+          const steps = [...planSteps.value]
+          const position = steps.findIndex((step) => step.index === payload.index)
+          if (position >= 0) {
+            steps[position] = { ...steps[position]!, title: payload.title, status: payload.status }
+          } else {
+            steps.push(payload)
+          }
+          planSteps.value = steps
+          if (payload.status !== 'running') {
+            pendingPlan.value = null
+          }
+        },
+        onPlanRejected: () => {
+          pendingPlan.value = null
+          planCancelled.value = true
+        },
         onError: (message) => {
           error.value = message
         },
         onDone: (payload) => {
           stopped.value = payload.cancelled || payload.status === 'partial'
         },
-      })
+      }, planMode.value)
     } catch (cause) {
       error.value = cause instanceof Error ? cause.message : String(cause)
     } finally {
@@ -253,6 +293,23 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
+  /** 开始执行或取消待确认的计划。 */
+  async function decidePlan(approved: boolean): Promise<void> {
+    const plan = pendingPlan.value
+    if (!plan) {
+      return
+    }
+    pendingPlan.value = null
+    try {
+      await approvePlan(plan.requestId, approved)
+      if (!approved) {
+        planCancelled.value = true
+      }
+    } catch (cause) {
+      error.value = cause instanceof Error ? cause.message : String(cause)
+    }
+  }
+
   return {
     conversations,
     currentId,
@@ -266,6 +323,10 @@ export const useChatStore = defineStore('chat', () => {
     stopped,
     toolSteps,
     pendingApproval,
+    planMode,
+    pendingPlan,
+    planSteps,
+    planCancelled,
     sources,
     sourcesReceived,
     loadConversations,
@@ -277,5 +338,6 @@ export const useChatStore = defineStore('chat', () => {
     send,
     stop,
     approve,
+    decidePlan,
   }
 })

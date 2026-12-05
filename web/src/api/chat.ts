@@ -31,8 +31,25 @@ export interface StreamHandlers {
   onApprovalRequired?: (payload: ApprovalPayload) => void
   onToolResult?: (payload: ToolResultPayload) => void
   onSources?: (payload: SourcesPayload) => void
+  onPlanRequired?: (payload: PlanPayload) => void
+  onPlanStep?: (payload: PlanStepPayload) => void
+  onPlanRejected?: () => void
   onError?: (message: string, retryable: boolean) => void
   onDone?: (payload: { messageId: string; status: string; cancelled: boolean }) => void
+}
+
+/** 待确认的计划。 */
+export interface PlanPayload {
+  requestId: string
+  goal: string
+  steps: string[]
+}
+
+/** 计划里某一步的状态变化。 */
+export interface PlanStepPayload {
+  index: number
+  title: string
+  status: 'running' | 'done' | 'failed'
 }
 
 /** 知识库检索到的一条资料，用来在回答下方标注来源。 */
@@ -141,6 +158,14 @@ export function approveTool(requestId: string, approved: boolean): Promise<{ app
   })
 }
 
+/** 开始执行或取消一份待确认的计划。 */
+export function approvePlan(requestId: string, approved: boolean): Promise<{ applied: boolean }> {
+  return json<{ applied: boolean }>(`/api/plan-approvals/${encodeURIComponent(requestId)}`, {
+    method: 'POST',
+    body: JSON.stringify({ approved }),
+  })
+}
+
 /**
  * 发送消息并读取 SSE 流。
  *
@@ -150,11 +175,12 @@ export async function streamChat(
   conversationId: string,
   content: string,
   handlers: StreamHandlers,
+  plan = false,
 ): Promise<void> {
   const response = await fetch(`/api/conversations/${conversationId}/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-    body: JSON.stringify({ content }),
+    body: JSON.stringify({ content, plan }),
   })
   if (!response.ok || !response.body) {
     throw new Error(`发送失败（HTTP ${response.status}）`)
@@ -183,6 +209,12 @@ export async function streamChat(
       handlers.onToolResult?.(payload as ToolResultPayload)
     } else if (eventName === 'sources') {
       handlers.onSources?.(payload as SourcesPayload)
+    } else if (eventName === 'plan_required') {
+      handlers.onPlanRequired?.(payload as PlanPayload)
+    } else if (eventName === 'plan_step') {
+      handlers.onPlanStep?.(payload as PlanStepPayload)
+    } else if (eventName === 'plan_rejected') {
+      handlers.onPlanRejected?.()
     } else if (eventName === 'error') {
       const error = payload as { message?: string; retryable?: boolean }
       handlers.onError?.(error.message ?? '未知错误', Boolean(error.retryable))
