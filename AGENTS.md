@@ -26,6 +26,13 @@ docs/         架构、进度、前端导读、用户手册
 
 调用方向：网页 → `agent-app` → `agent-core`；`agent-infra` 实现 `agent-core` 定义的接口。`agent-core` 不得依赖 Spring Web、SQLite 或任何具体模型厂商的类。
 
+### 多用户数据隔离（M9 之后）
+
+- 每个账号一个 SQLite 库：中心库 `<data-dir>/agent.db`（账号/会话 + 第一个管理员的业务数据），其他账号 `<data-dir>/users/<账号id>/agent.db`。
+- 业务仓储注入的是 `UserAwareDataSource`：按 `UserContext`（ThreadLocal，`SessionAuthFilter` 设置）路由到当前账号的库；没有上下文时回落到中心库（启动/维护/单元测试）。
+- **异步任务必须显式传账号上下文**：虚拟线程里用 `UserContext.runAs(userId, ...)`（对话、计划续跑、知识库导入、记忆提取、定时任务都已按此处理）。新增后台线程时不要依赖 ThreadLocal 自动继承。
+- 账号/会话仓储（`UserRepository`、`UserSessionRepository`）用 `@Qualifier("authDataSource")`，只走中心库；不要改成路由数据源。
+
 ## 构建与检查命令
 
 本机未安装 Maven 时用仓库自带的 Wrapper（`./mvnw`，Windows 上是 `mvnw.cmd`）。
