@@ -24,6 +24,10 @@ a1ex:
     allowed-hosts: ""
     # 允许的 Origin 白名单，逗号分隔；同源与 127.0.0.1 不需要额外配置
     allowed-origins: ""
+    # 反向代理的地址，逗号分隔；默认信任本机回环（同机 Caddy/nginx）。只有来自这些地址的 X-Forwarded-For 才采信
+    trusted-proxies: ""
+    # 公网 HTTPS 部署时建议打开，返回 HSTS 头
+    hsts-enabled: false
 
 logging:
   level:

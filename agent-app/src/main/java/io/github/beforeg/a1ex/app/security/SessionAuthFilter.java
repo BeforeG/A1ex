@@ -46,18 +46,21 @@ public class SessionAuthFilter extends OncePerRequestFilter {
     private final Set<String> extraHosts;
     private final Set<String> extraOrigins;
     private final Duration sessionTtl;
+    private final boolean hstsEnabled;
 
     public SessionAuthFilter(
             UserRepository users,
             UserSessionRepository sessions,
             Set<String> extraHosts,
             Set<String> extraOrigins,
-            Duration sessionTtl) {
+            Duration sessionTtl,
+            boolean hstsEnabled) {
         this.users = users;
         this.sessions = sessions;
         this.extraHosts = Set.copyOf(extraHosts);
         this.extraOrigins = Set.copyOf(extraOrigins);
         this.sessionTtl = sessionTtl;
+        this.hstsEnabled = hstsEnabled;
     }
 
     @Override
@@ -74,7 +77,7 @@ public class SessionAuthFilter extends OncePerRequestFilter {
             reject(response, 403, "Origin 不被允许");
             return;
         }
-        addSecurityHeaders(response);
+        addSecurityHeaders(request, response);
 
         if (isPublicPath(request.getRequestURI())) {
             chain.doFilter(request, response);
@@ -213,10 +216,28 @@ public class SessionAuthFilter extends OncePerRequestFilter {
         return null;
     }
 
-    private static void addSecurityHeaders(HttpServletResponse response) {
+    /** 基础安全头；HTTPS 部署（反向代理之后）时追加 HSTS。 */
+    private void addSecurityHeaders(HttpServletRequest request, HttpServletResponse response) {
         response.setHeader("X-Content-Type-Options", "nosniff");
         response.setHeader("X-Frame-Options", "DENY");
         response.setHeader("Referrer-Policy", "no-referrer");
+        response.setHeader(
+                "Content-Security-Policy",
+                "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline';"
+                        + " script-src 'self'; connect-src 'self'; frame-ancestors 'none'");
+        response.setHeader(
+                "Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()");
+        if (hstsEnabled || isSecureRequest(request)) {
+            response.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+        }
+    }
+
+    private static boolean isSecureRequest(HttpServletRequest request) {
+        if (request.isSecure()) {
+            return true;
+        }
+        String forwardedProto = request.getHeader("X-Forwarded-Proto");
+        return forwardedProto != null && "https".equalsIgnoreCase(forwardedProto.trim());
     }
 
     private static void reject(HttpServletResponse response, int status, String message)

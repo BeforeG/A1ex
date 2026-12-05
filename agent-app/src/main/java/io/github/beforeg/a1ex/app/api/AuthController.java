@@ -2,6 +2,7 @@ package io.github.beforeg.a1ex.app.api;
 
 import io.github.beforeg.a1ex.app.auth.AuthService;
 import io.github.beforeg.a1ex.app.auth.CurrentUser;
+import io.github.beforeg.a1ex.app.security.ClientIpResolver;
 import io.github.beforeg.a1ex.infra.auth.AppUser;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
@@ -27,11 +28,15 @@ public class AuthController {
     public static final String SESSION_COOKIE = "a1ex_session";
 
     private final AuthService auth;
+    private final ClientIpResolver clientIpResolver;
     private final boolean cookieSecure;
 
     public AuthController(
-            AuthService auth, @Value("${a1ex.security.cookie-secure:false}") boolean cookieSecure) {
+            AuthService auth,
+            ClientIpResolver clientIpResolver,
+            @Value("${a1ex.security.cookie-secure:false}") boolean cookieSecure) {
         this.auth = auth;
+        this.clientIpResolver = clientIpResolver;
         this.cookieSecure = cookieSecure;
     }
 
@@ -46,7 +51,7 @@ public class AuthController {
                         request.username(),
                         request.password(),
                         request.displayName(),
-                        servletRequest.getRemoteAddr());
+                        clientIpResolver.resolve(servletRequest));
         setSessionCookie(servletResponse, result.sessionToken());
         return new AuthResponse(toView(result.user()), result.firstAdmin());
     }
@@ -58,7 +63,10 @@ public class AuthController {
             HttpServletRequest servletRequest,
             HttpServletResponse servletResponse) {
         AuthService.Result result =
-                auth.login(request.username(), request.password(), servletRequest.getRemoteAddr());
+                auth.login(
+                        request.username(),
+                        request.password(),
+                        clientIpResolver.resolve(servletRequest));
         setSessionCookie(servletResponse, result.sessionToken());
         return new AuthResponse(toView(result.user()), false);
     }

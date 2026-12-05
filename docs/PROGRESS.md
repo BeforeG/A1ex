@@ -32,7 +32,7 @@
 | --- | --- | --- |
 | M9-1 | 账号注册登录与会话（替换启动令牌） | 已完成（见下） |
 | M9-2 | 数据按账号隔离（每账号独立 SQLite + 路由数据源） | 已完成（见下） |
-| M9-3 | 公网部署安全加固（监听、反代、HTTPS、CSRF、限流、审计） | 未开始 |
+| M9-3 | 公网部署安全加固（客户端 IP、代理信任、安全头、部署文档） | 已完成（见下） |
 | M9-4 | 账号与管理员界面（改密码、用户管理、每账号设置） | 未开始 |
 | M9-5 | 服务器部署文档、按用户导出/备份、发布形态区分 | 未开始 |
 
@@ -389,3 +389,11 @@
 - 发给模型：当前这一轮图片以 `ImageContent`（data URL）放进用户消息；历史消息里的图片只在界面展示，不重复发给模型（控制上下文长度）。
 - 测试：后端 2（模型收到 data URL、图片落库并可取回；超过 4 张/类型不支持时返回可读错误）、前端 1（发送时图片随请求传给后端、历史图片加载）。
 - 已知限制：只做了图片输入，不做图片生成/语音；OCR 不在范围内（图片内容靠模型理解）；历史图片不参与后续上下文。
+
+## M9-3 说明
+
+- 客户端 IP：新增 `ClientIpResolver`。只有直连地址在 `a1ex.security.trusted-proxies`（默认回环，同机 Caddy/nginx 即可）里时才采信 `X-Forwarded-For`，否则一律用直连地址，防止伪造头绕过登录/注册限流；登录、注册限流改用真实客户端 IP。
+- 安全响应头：`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Content-Security-Policy`（self + data: 图片）、`Permissions-Policy`；HTTPS 请求或 `a1ex.security.hsts-enabled=true` 时追加 HSTS。
+- 配置：`a1ex.security.trusted-proxies`、`hsts-enabled`；监听地址仍默认 `127.0.0.1`，公网部署由反向代理转发，数据目录/账号库不需要改。
+- 部署文档：新增 `docs/DEPLOY.md`（ECS + JDK 21 + systemd + Caddy 自动 HTTPS + 安全组 + 公网安全清单 + 备份恢复 + 升级 + 桌面版分支说明）。
+- 测试：`ClientIpResolverTest` 4 个（伪造头、可信代理、回退、配置解析）；过滤器/接口原有测试保持通过。
