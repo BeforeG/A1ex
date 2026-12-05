@@ -1,12 +1,17 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { ElMessage } from 'element-plus'
 
 import DirectoryPicker from '@/components/DirectoryPicker.vue'
+import AccountPanel from '@/components/AccountPanel.vue'
+import AdminUsersPanel from '@/components/AdminUsersPanel.vue'
+import { useAuthStore } from '@/stores/auth'
 import { useSettingsStore } from '@/stores/settings'
 
 const store = useSettingsStore()
+const auth = useAuthStore()
+const isAdmin = computed(() => auth.user?.role === 'admin')
 // 用 storeToRefs 取状态，模板里就能按普通字段写（Volar 会自动拆 ref）
 const { settings: view, error, testing, testResult } = storeToRefs(store)
 
@@ -181,6 +186,9 @@ async function onRemoveWorkspace(path: string): Promise<void> {
       @picked="onPickDataDir"
     />
     <DirectoryPicker v-model="workspacePicker" title="选择工作区" @picked="onPickWorkspace" />
+
+    <AccountPanel />
+    <AdminUsersPanel v-if="isAdmin" />
   </div>
 </template>
 

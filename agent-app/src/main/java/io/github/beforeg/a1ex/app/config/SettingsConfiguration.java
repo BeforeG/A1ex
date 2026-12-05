@@ -36,8 +36,10 @@ public class SettingsConfiguration {
     }
 
     @Bean
-    public ApiKeyStore apiKeyStore(Path a1exConfigDir) {
-        return new ApiKeyStore(a1exConfigDir);
+    public ApiKeyStore apiKeyStore(
+            Path a1exConfigDir,
+            io.github.beforeg.a1ex.infra.db.UserDatabaseRegistry userDatabaseRegistry) {
+        return new ApiKeyStore(a1exConfigDir, userDatabaseRegistry);
     }
 
     @Bean
