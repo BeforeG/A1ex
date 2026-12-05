@@ -4,6 +4,7 @@ import ChatView from '@/views/ChatView.vue'
 import HomeView from '@/views/HomeView.vue'
 import KnowledgeView from '@/views/KnowledgeView.vue'
 import MemoryView from '@/views/MemoryView.vue'
+import ScheduleView from '@/views/ScheduleView.vue'
 import SettingsView from '@/views/SettingsView.vue'
 
 /**
@@ -19,6 +20,7 @@ const router = createRouter({
     { path: '/chat', name: 'chat', component: ChatView },
     { path: '/knowledge', name: 'knowledge', component: KnowledgeView },
     { path: '/memory', name: 'memory', component: MemoryView },
+    { path: '/schedule', name: 'schedule', component: ScheduleView },
     { path: '/settings', name: 'settings', component: SettingsView },
   ],
 })
