@@ -5,7 +5,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import io.github.beforeg.a1ex.app.lifecycle.ExitService;
-import io.github.beforeg.a1ex.app.security.LocalAccessGuard;
+import io.github.beforeg.a1ex.app.support.TestAuth;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
@@ -19,7 +19,6 @@ import java.util.Comparator;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -35,8 +34,6 @@ class AppExitApiTest {
 
     @Value("${local.server.port}")
     private int port;
-
-    @Autowired private LocalAccessGuard guard;
 
     @MockitoBean private ExitService exitService;
 
@@ -108,21 +105,6 @@ class AppExitApiTest {
     }
 
     private String sessionCookie() throws Exception {
-        HttpResponse<String> auth =
-                client.send(
-                        HttpRequest.newBuilder(
-                                        URI.create(
-                                                "http://127.0.0.1:"
-                                                        + port
-                                                        + "/auth?token="
-                                                        + guard.launchToken()))
-                                .GET()
-                                .build(),
-                        HttpResponse.BodyHandlers.ofString());
-        return auth.headers().allValues("set-cookie").stream()
-                .filter(value -> value.startsWith("a1ex_session="))
-                .findFirst()
-                .orElseThrow()
-                .split(";", 2)[0];
+        return TestAuth.registerAndLogin(client, "http://127.0.0.1:" + port);
     }
 }

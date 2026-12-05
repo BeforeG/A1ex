@@ -2,7 +2,7 @@ package io.github.beforeg.a1ex.app.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.github.beforeg.a1ex.app.security.LocalAccessGuard;
+import io.github.beforeg.a1ex.app.support.TestAuth;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -17,7 +17,6 @@ import java.time.Duration;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -32,8 +31,6 @@ class KnowledgeApiTest {
 
     @Value("${local.server.port}")
     private int port;
-
-    @Autowired private LocalAccessGuard guard;
 
     private final HttpClient client =
             HttpClient.newBuilder()
@@ -163,17 +160,7 @@ class KnowledgeApiTest {
     private static final String BOUNDARY = "----a1ex-test-boundary";
 
     private String sessionCookie() throws Exception {
-        HttpResponse<String> auth =
-                client.send(
-                        HttpRequest.newBuilder(uri("/auth?token=" + guard.launchToken()))
-                                .GET()
-                                .build(),
-                        HttpResponse.BodyHandlers.ofString());
-        return auth.headers().allValues("set-cookie").stream()
-                .filter(value -> value.startsWith("a1ex_session="))
-                .findFirst()
-                .orElseThrow()
-                .split(";", 2)[0];
+        return TestAuth.registerAndLogin(client, "http://127.0.0.1:" + port);
     }
 
     private String awaitFinished(String cookie, String jobId) throws Exception {

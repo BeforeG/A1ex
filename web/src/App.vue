@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { RouterLink, RouterView, useRoute } from 'vue-router'
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 import { exitApp } from '@/api/client'
@@ -10,10 +10,20 @@ import {
   markRead,
   type NotificationItem,
 } from '@/api/notification'
+import { useAuthStore } from '@/stores/auth'
 
 const route = useRoute()
+const router = useRouter()
+const auth = useAuthStore()
 
 const isActive = (name: string) => route.name === name
+
+/** 退出登录：清服务端会话、回登录页。 */
+async function onLogout(): Promise<void> {
+  await auth.logout()
+  await router.push('/login')
+  ElMessage.success('已退出登录')
+}
 
 /** 通知：未读数显示在铃铛角标上，点开是最近的通知列表。 */
 const unread = ref(0)
@@ -80,7 +90,7 @@ async function onExit(): Promise<void> {
 
 <template>
   <el-container class="layout">
-    <el-header class="layout-header">
+    <el-header v-if="auth.user" class="layout-header">
       <span class="logo">A1ex</span>
       <span class="subtitle">本地个人智能体</span>
       <nav class="nav">
@@ -93,9 +103,9 @@ async function onExit(): Promise<void> {
         <el-badge :value="unread" :hidden="unread === 0" class="bell">
           <el-button size="small" text @click="openNotifications">通知</el-button>
         </el-badge>
-        <el-button class="exit" size="small" text type="danger" @click="onExit">
-          退出应用
-        </el-button>
+        <span class="user">{{ auth.user?.displayName }}</span>
+        <el-button class="exit" size="small" text @click="onLogout">退出登录</el-button>
+        <el-button size="small" text type="danger" @click="onExit">退出应用</el-button>
       </nav>
     </el-header>
     <el-main>
@@ -178,6 +188,11 @@ async function onExit(): Promise<void> {
 
 .bell {
   margin-right: 4px;
+}
+
+.user {
+  color: #606266;
+  font-size: 13px;
 }
 
 .notice {

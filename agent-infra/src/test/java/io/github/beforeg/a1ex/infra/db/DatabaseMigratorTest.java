@@ -55,7 +55,7 @@ class DatabaseMigratorTest {
 
         int applied = new DatabaseMigrator(url).migrate();
 
-        assertThat(applied).isEqualTo(3);
+        assertThat(applied).isEqualTo(4);
         assertThat(databaseFile).exists();
         assertThat(tableNames(url)).containsAll(EXPECTED_TABLES);
         // Flyway 自己的版本表
@@ -67,9 +67,9 @@ class DatabaseMigratorTest {
     void isIdempotent(@TempDir Path tempDir) {
         String url = SqliteUrls.jdbcUrl(tempDir.resolve("agent.db"));
 
-        assertThat(new DatabaseMigrator(url).migrate()).isEqualTo(3);
+        assertThat(new DatabaseMigrator(url).migrate()).isEqualTo(4);
         assertThat(new DatabaseMigrator(url).migrate()).isZero();
-        assertThat(new DatabaseMigrator(url).currentVersion()).isEqualTo("3");
+        assertThat(new DatabaseMigrator(url).currentVersion()).isEqualTo("4");
     }
 
     @Test

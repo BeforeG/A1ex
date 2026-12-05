@@ -1,15 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createPinia } from 'pinia'
+import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import ElementPlus from 'element-plus'
 
+import { fetchMe, logout } from '@/api/auth'
 import { exitApp } from '@/api/client'
 import { listNotifications, markAllRead, markRead } from '@/api/notification'
+import { useAuthStore } from '@/stores/auth'
 import App from '@/App.vue'
 
 vi.mock('@/api/client', () => ({
   exitApp: vi.fn(),
+}))
+
+vi.mock('@/api/auth', () => ({
+  fetchMe: vi.fn(),
+  logout: vi.fn(),
 }))
 
 vi.mock('@/api/notification', () => ({
@@ -28,18 +35,28 @@ vi.mock('element-plus', async (importOriginal) => {
 })
 
 async function mountApp() {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  await useAuthStore().loadMe()
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/', name: 'home', component: { template: '<div>首页</div>' } }],
   })
   await router.push('/')
   await router.isReady()
-  return mount(App, { global: { plugins: [ElementPlus, createPinia(), router] } })
+  return mount(App, { global: { plugins: [ElementPlus, pinia, router] } })
 }
 
 describe('App 退出应用', () => {
   beforeEach(() => {
     vi.mocked(exitApp).mockReset().mockResolvedValue({ exiting: true })
+    vi.mocked(fetchMe).mockReset().mockResolvedValue({
+      id: 'u1',
+      username: 'tester',
+      displayName: '测试用户',
+      role: 'user',
+    })
+    vi.mocked(logout).mockReset().mockResolvedValue({ loggedOut: true })
     vi.mocked(listNotifications).mockReset().mockResolvedValue({
       unread: 0,
       notifications: [],
@@ -57,6 +74,21 @@ describe('App 退出应用', () => {
     await flushPromises()
 
     expect(exitApp).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('显示当前用户，点「退出登录」清会话', async () => {
+    const wrapper = await mountApp()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('测试用户')
+
+    const button = wrapper.findAll('button').find((item) => item.text() === '退出登录')
+    expect(button).toBeTruthy()
+    await button!.trigger('click')
+    await flushPromises()
+
+    expect(logout).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 

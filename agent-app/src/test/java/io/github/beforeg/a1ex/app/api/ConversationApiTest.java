@@ -2,7 +2,7 @@ package io.github.beforeg.a1ex.app.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.github.beforeg.a1ex.app.security.LocalAccessGuard;
+import io.github.beforeg.a1ex.app.support.TestAuth;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
@@ -32,8 +32,6 @@ class ConversationApiTest {
 
     @Value("${local.server.port}")
     private int port;
-
-    @Autowired private LocalAccessGuard guard;
 
     @Autowired
     private io.github.beforeg.a1ex.app.conversation.ConversationService conversationService;
@@ -77,17 +75,7 @@ class ConversationApiTest {
     }
 
     private String sessionCookie() throws Exception {
-        HttpResponse<String> auth =
-                client.send(
-                        HttpRequest.newBuilder(uri("/auth?token=" + guard.launchToken()))
-                                .GET()
-                                .build(),
-                        HttpResponse.BodyHandlers.ofString());
-        return auth.headers().allValues("set-cookie").stream()
-                .filter(value -> value.startsWith("a1ex_session="))
-                .findFirst()
-                .orElseThrow()
-                .split(";", 2)[0];
+        return TestAuth.registerAndLogin(client, "http://127.0.0.1:" + port);
     }
 
     private HttpResponse<String> send(String method, String path, String cookie, String body)
