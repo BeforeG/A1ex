@@ -6,6 +6,8 @@ import io.github.beforeg.a1ex.app.chat.ModelSettingsResolver;
 import io.github.beforeg.a1ex.app.conversation.ConversationService;
 import io.github.beforeg.a1ex.app.memory.MemoryExtractionService;
 import io.github.beforeg.a1ex.app.memory.MemoryProfileService;
+import io.github.beforeg.a1ex.app.plan.PlanApprovalService;
+import io.github.beforeg.a1ex.app.plan.PlanService;
 import io.github.beforeg.a1ex.app.tool.ToolApprovalService;
 import io.github.beforeg.a1ex.core.model.ModelProvider;
 import io.github.beforeg.a1ex.core.tool.PermissionPolicy;
@@ -109,7 +111,9 @@ public class ChatConfiguration {
             KnowledgeRetriever knowledgeRetriever,
             KnowledgeSettings knowledgeSettings,
             MemoryExtractionService memoryExtraction,
-            MemoryProfileService memoryProfile) {
+            MemoryProfileService memoryProfile,
+            PlanService planService,
+            PlanApprovalService planApprovals) {
         return new ChatService(
                 conversationService,
                 messageRepository,
@@ -121,6 +125,8 @@ public class ChatConfiguration {
                 knowledgeRetriever,
                 knowledgeSettings,
                 memoryExtraction,
-                memoryProfile);
+                memoryProfile,
+                planService,
+                planApprovals);
     }
 }

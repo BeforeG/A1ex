@@ -65,4 +65,29 @@ describe('streamChat', () => {
 
     expect(onSources).not.toHaveBeenCalled()
   })
+
+  it('plan 事件分发，并且请求体带 plan 标记', async () => {
+    const fetchMock = mockStream([
+      'event: plan_required\ndata: {"requestId":"p1","goal":"整理笔记","steps":["列出文件"]}\n\n',
+      'event: plan_step\ndata: {"index":1,"title":"列出文件","status":"running"}\n\n',
+      'event: plan_step\ndata: {"index":1,"title":"列出文件","status":"done"}\n\n',
+      'event: plan_rejected\ndata: {}\n\n',
+    ])
+    const seen: string[] = []
+
+    await streamChat(
+      'c1',
+      '帮我整理',
+      {
+        onPlanRequired: (payload) => seen.push(`plan:${payload.goal}`),
+        onPlanStep: (payload) => seen.push(`step:${payload.status}`),
+        onPlanRejected: () => seen.push('rejected'),
+      },
+      true,
+    )
+
+    expect(seen).toEqual(['plan:整理笔记', 'step:running', 'step:done', 'rejected'])
+    const body = JSON.parse(fetchMock.mock.calls[0]![1]!.body as string) as { plan: boolean }
+    expect(body.plan).toBe(true)
+  })
 })

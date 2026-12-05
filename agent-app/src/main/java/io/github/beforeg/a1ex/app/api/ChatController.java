@@ -24,11 +24,12 @@ public class ChatController {
     /**
      * 发送一条消息并流式返回回答。
      *
-     * <p>事件类型：{@code thinking}、{@code token}、{@code error}、{@code done}（M3 会再加工具相关事件）。
+     * <p>事件类型：{@code thinking}、{@code token}、{@code error}、{@code done}；工具与计划另有事件。 {@code
+     * plan=true} 时先出计划、等用户确认后再分步执行。
      */
     @PostMapping(produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter send(@PathVariable String id, @RequestBody ChatRequest request) {
-        return chatService.stream(id, request.content());
+        return chatService.stream(id, request.content(), Boolean.TRUE.equals(request.plan()));
     }
 
     /** 停止生成。已经生成的部分会保存下来并标记为 partial。 */
@@ -47,6 +48,7 @@ public class ChatController {
      * 发送消息的请求体。
      *
      * @param content 用户消息
+     * @param plan 是否用计划模式（先出计划、确认后执行）；老前端不传时为 {@code null}
      */
-    public record ChatRequest(String content) {}
+    public record ChatRequest(String content, Boolean plan) {}
 }

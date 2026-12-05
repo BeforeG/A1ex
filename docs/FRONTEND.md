@@ -138,6 +138,17 @@ Vue 用「响应式」代替手动刷新界面：**只要改了 `ref`/`computed`
 
 用 Java 类比：三个 tab 就是三个 `List<MemoryItem>` 的过滤视图（相当于三个 `Stream.filter` 的结果），不需要额外存一份数据；操作后统一重新拉列表，等价于「改完直接 `refresh()` 而不是在本地拼状态」，逻辑最不容易出错。
 
+## 计划模式（M6-1）
+
+聊天框旁勾选「计划模式」后，发送消息会多带一个 `plan: true`：
+
+1. 后端先返回 `plan_required` 事件（`{requestId, goal, steps}`），暂时不生成回答；`stores/chat.ts` 把它存进 `pendingPlan` 并预先填好 `planSteps`（都标成执行中）。
+2. `ChatView.vue` 弹出「确认计划」对话框展示目标和有序步骤；点「开始执行」调 `api/chat.ts` 的 `approvePlan(requestId, true)` → `POST /api/plan-approvals/{id}`，点「取消」传 `false`。
+3. 确认后后端逐步执行：每步发 `plan_step`（`index/title/status`），前端把对应步骤改成「已完成/失败」；最后照常 `done`，流式回答里会按「第 N 步」分段显示结果。
+4. 后端说计划格式无效时发 `error` 事件，界面按普通错误显示，不会执行任何步骤。
+
+用 Java 类比：这和多步工具确认是同一套「挂起-恢复」机制——后端在 `Future` 上等（`PlanApprovalService.await`），前端点按钮相当于调 `future.complete(true/false)`；步骤列表就是普通的 `List<record>` 状态渲染，不需要额外的状态机。
+
 ## 怎么跑
 
 ```bash
