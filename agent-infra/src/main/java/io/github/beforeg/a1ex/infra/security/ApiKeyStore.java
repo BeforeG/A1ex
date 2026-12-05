@@ -1,6 +1,8 @@
 package io.github.beforeg.a1ex.infra.security;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.beforeg.a1ex.infra.db.UserContext;
+import io.github.beforeg.a1ex.infra.db.UserDatabaseRegistry;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
@@ -30,15 +32,32 @@ public final class ApiKeyStore {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final Path configDir;
+    private final UserDatabaseRegistry registry;
 
+    /** 单用户/测试用：Key 固定在配置目录。 */
     public ApiKeyStore(Path configDir) {
-        this.configDir =
-                Objects.requireNonNull(configDir, "configDir").toAbsolutePath().normalize();
+        this(configDir, null);
     }
 
-    /** 密钥文件的完整路径。 */
+    /**
+     * 多用户用：按当前登录账号分文件。
+     *
+     * @param configDir 配置目录
+     * @param registry 账号库注册表（判断哪个账号是第一个管理员）
+     */
+    public ApiKeyStore(Path configDir, UserDatabaseRegistry registry) {
+        this.configDir =
+                Objects.requireNonNull(configDir, "configDir").toAbsolutePath().normalize();
+        this.registry = registry;
+    }
+
+    /** 当前账号的密钥文件：第一个管理员用配置目录里的旧文件，其他账号各用 users/&lt;id&gt;/secrets.json。 */
     public Path file() {
-        return configDir.resolve(FILE_NAME);
+        String userId = UserContext.current().orElse(null);
+        if (userId == null || registry == null || registry.isLegacyAdmin(userId)) {
+            return configDir.resolve(FILE_NAME);
+        }
+        return configDir.resolve("users").resolve(userId).resolve(FILE_NAME);
     }
 
     /** 有没有配置 Key。 */
@@ -75,7 +94,7 @@ public final class ApiKeyStore {
             throw new IllegalArgumentException("API Key 不能为空");
         }
         try {
-            Files.createDirectories(configDir);
+            Files.createDirectories(file().getParent());
             String json = MAPPER.writeValueAsString(new Secrets(apiKey.trim()));
             Path file = file();
             if (!Files.exists(file)) {

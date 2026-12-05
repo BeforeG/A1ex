@@ -126,6 +126,24 @@ public class AuthService {
         }
     }
 
+    /**
+     * 修改自己的密码；改完所有会话失效，需要重新登录。
+     *
+     * @param userId 当前账号 id
+     * @param oldPassword 原密码
+     * @param newPassword 新密码
+     */
+    public void changePassword(String userId, String oldPassword, String newPassword) {
+        AppUser user = users.findById(userId).orElseThrow(() -> new AuthException("账号不存在，请重新登录"));
+        if (!PasswordHasher.matches(oldPassword, user.passwordHash())) {
+            throw new AuthException("原密码不正确");
+        }
+        validatePassword(newPassword);
+        users.updatePassword(userId, PasswordHasher.hash(newPassword));
+        sessions.deleteByUser(userId);
+        log.info("账号 {} 修改了密码，已让所有会话失效", user.username());
+    }
+
     /** 会话有效期。 */
     public Duration sessionTtl() {
         return sessionTtl;
@@ -152,7 +170,7 @@ public class AuthService {
         return normalized;
     }
 
-    private static void validatePassword(String password) {
+    static void validatePassword(String password) {
         if (password == null || password.length() < MIN_PASSWORD) {
             throw new IllegalArgumentException("密码至少 " + MIN_PASSWORD + " 位");
         }

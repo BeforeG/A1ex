@@ -1,6 +1,7 @@
 package io.github.beforeg.a1ex.app.api;
 
 import io.github.beforeg.a1ex.app.auth.AuthException;
+import io.github.beforeg.a1ex.app.auth.ForbiddenException;
 import io.github.beforeg.a1ex.app.auth.RateLimitException;
 import io.github.beforeg.a1ex.infra.config.DataDirectoryException;
 import io.github.beforeg.a1ex.infra.knowledge.KnowledgeException;
@@ -43,5 +44,12 @@ public class ApiExceptionHandler {
     @ResponseStatus(HttpStatus.TOO_MANY_REQUESTS)
     public Map<String, String> tooManyRequests(RateLimitException e) {
         return Map.of("message", e.getMessage() == null ? "请求太频繁" : e.getMessage());
+    }
+
+    /** 普通用户访问管理员接口。 */
+    @ExceptionHandler(ForbiddenException.class)
+    @ResponseStatus(HttpStatus.FORBIDDEN)
+    public Map<String, String> forbidden(ForbiddenException e) {
+        return Map.of("message", e.getMessage() == null ? "没有权限" : e.getMessage());
     }
 }
