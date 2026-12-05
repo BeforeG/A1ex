@@ -2,6 +2,7 @@ package io.github.beforeg.a1ex.app.config;
 
 import io.github.beforeg.a1ex.app.schedule.ScheduledTaskService;
 import io.github.beforeg.a1ex.infra.db.DatabaseMigrator;
+import io.github.beforeg.a1ex.infra.notification.NotificationRepository;
 import io.github.beforeg.a1ex.infra.schedule.ScheduledTaskRepository;
 import javax.sql.DataSource;
 import org.slf4j.Logger;
@@ -22,6 +23,12 @@ public class ScheduleConfiguration {
     public ScheduledTaskRepository scheduledTaskRepository(
             DataSource dataSource, DatabaseMigrator databaseMigrator) {
         return new ScheduledTaskRepository(dataSource);
+    }
+
+    @Bean
+    public NotificationRepository notificationRepository(
+            DataSource dataSource, DatabaseMigrator databaseMigrator) {
+        return new NotificationRepository(dataSource);
     }
 
     /** 启动后立刻扫一次：停机期间到期的任务补执行一次，之后按调度重新计算。 */

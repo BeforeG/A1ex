@@ -5,10 +5,17 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import ElementPlus from 'element-plus'
 
 import { exitApp } from '@/api/client'
+import { listNotifications, markAllRead, markRead } from '@/api/notification'
 import App from '@/App.vue'
 
 vi.mock('@/api/client', () => ({
   exitApp: vi.fn(),
+}))
+
+vi.mock('@/api/notification', () => ({
+  listNotifications: vi.fn(),
+  markRead: vi.fn(),
+  markAllRead: vi.fn(),
 }))
 
 vi.mock('element-plus', async (importOriginal) => {
@@ -33,6 +40,12 @@ async function mountApp() {
 describe('App 退出应用', () => {
   beforeEach(() => {
     vi.mocked(exitApp).mockReset().mockResolvedValue({ exiting: true })
+    vi.mocked(listNotifications).mockReset().mockResolvedValue({
+      unread: 0,
+      notifications: [],
+    })
+    vi.mocked(markRead).mockReset().mockResolvedValue({ updated: true })
+    vi.mocked(markAllRead).mockReset().mockResolvedValue({ updated: 1 })
   })
 
   it('点「退出应用」先确认再通知后端', async () => {
@@ -44,6 +57,41 @@ describe('App 退出应用', () => {
     await flushPromises()
 
     expect(exitApp).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('有未读通知时显示角标，点开后可以全部已读', async () => {
+    vi.mocked(listNotifications).mockResolvedValue({
+      unread: 1,
+      notifications: [
+        {
+          id: 'n1',
+          kind: 'scheduled_write_suspended',
+          title: '定时任务有写操作被挂起',
+          body: '工具 write_file 未执行',
+          read: false,
+          createdAt: '2026-12-05T10:00:00Z',
+        },
+      ],
+    })
+
+    const wrapper = await mountApp()
+    await flushPromises()
+
+    const bell = wrapper.findAll('button').find((item) => item.text() === '通知')
+    expect(bell).toBeTruthy()
+    await bell!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('定时任务有写操作被挂起')
+    expect(wrapper.text()).toContain('工具 write_file 未执行')
+
+    const readAll = wrapper.findAll('button').find((item) => item.text() === '全部已读')
+    expect(readAll).toBeTruthy()
+    await readAll!.trigger('click')
+    await flushPromises()
+
+    expect(markAllRead).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 })
