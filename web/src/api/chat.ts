@@ -33,6 +33,7 @@ export interface StreamHandlers {
   onSources?: (payload: SourcesPayload) => void
   onPlanRequired?: (payload: PlanPayload) => void
   onPlanStep?: (payload: PlanStepPayload) => void
+  onPlanProgress?: (payload: PlanProgressPayload) => void
   onPlanRejected?: () => void
   onError?: (message: string, retryable: boolean) => void
   onDone?: (payload: { messageId: string; status: string; cancelled: boolean }) => void
@@ -50,6 +51,13 @@ export interface PlanStepPayload {
   index: number
   title: string
   status: 'running' | 'done' | 'failed'
+}
+
+/** 计划执行进度与估算用量。 */
+export interface PlanProgressPayload {
+  done: number
+  total: number
+  tokens: number
 }
 
 /** 知识库检索到的一条资料，用来在回答下方标注来源。 */
@@ -246,6 +254,8 @@ async function consumeSse(
       handlers.onPlanRequired?.(payload as PlanPayload)
     } else if (eventName === 'plan_step') {
       handlers.onPlanStep?.(payload as PlanStepPayload)
+    } else if (eventName === 'plan_progress') {
+      handlers.onPlanProgress?.(payload as PlanProgressPayload)
     } else if (eventName === 'plan_rejected') {
       handlers.onPlanRejected?.()
     } else if (eventName === 'error') {

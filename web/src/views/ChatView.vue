@@ -134,6 +134,15 @@ const lastAssistantId = computed(() => {
   }
   return null
 })
+
+/** 计划执行进度百分比，没有进度数据时为 0。 */
+const planPercentage = computed(() => {
+  const progress = chat.planProgress
+  if (!progress || progress.total === 0) {
+    return 0
+  }
+  return Math.round((progress.done / progress.total) * 100)
+})
 </script>
 
 <template>
@@ -218,6 +227,12 @@ const lastAssistantId = computed(() => {
               </div>
             </div>
           </div>
+          <el-progress
+            v-if="chat.planProgress"
+            class="plan-progress"
+            :percentage="planPercentage"
+            :format="() => `${chat.planProgress!.done}/${chat.planProgress!.total}`"
+          />
           <div v-if="chat.toolSteps.length > 0" class="tool-steps">
             <div v-for="step in chat.toolSteps" :key="step.id" class="tool-step">
               <div class="tool-head">
@@ -422,6 +437,10 @@ const lastAssistantId = computed(() => {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+.plan-progress {
+  margin-bottom: 8px;
 }
 
 .knowledge-empty {

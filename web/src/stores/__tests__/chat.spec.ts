@@ -294,6 +294,7 @@ describe('chat store', () => {
       expect(store.planSteps).toHaveLength(2)
       await store.decidePlan(true)
       handlers.onPlanStep?.({ index: 1, title: '列出文件', status: 'done' })
+      handlers.onPlanProgress?.({ done: 1, total: 2, tokens: 1200 })
       handlers.onPlanStep?.({ index: 2, title: '汇总内容', status: 'done' })
       handlers.onDone?.({ messageId: 'm2', status: 'complete', cancelled: false })
     })
@@ -305,6 +306,8 @@ describe('chat store', () => {
     expect(approvePlan).toHaveBeenCalledWith('p1', true)
     expect(store.pendingPlan).toBeNull()
     expect(store.planSteps.map((step) => step.status)).toEqual(['done', 'done'])
+    expect(store.planProgress?.done).toBe(1)
+    expect(store.planProgress?.tokens).toBe(1200)
     expect(streamChat).toHaveBeenCalledWith('c1', '帮我整理项目笔记', expect.anything(), true)
   })
 
