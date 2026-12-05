@@ -1,12 +1,62 @@
 <script setup lang="ts">
+import { onMounted, ref } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 import { exitApp } from '@/api/client'
+import {
+  listNotifications,
+  markAllRead,
+  markRead,
+  type NotificationItem,
+} from '@/api/notification'
 
 const route = useRoute()
 
 const isActive = (name: string) => route.name === name
+
+/** 通知：未读数显示在铃铛角标上，点开是最近的通知列表。 */
+const unread = ref(0)
+const notifications = ref<NotificationItem[]>([])
+const noticeVisible = ref(false)
+
+async function refreshNotifications(): Promise<void> {
+  try {
+    const result = await listNotifications()
+    unread.value = result.unread
+    notifications.value = result.notifications
+  } catch {
+    // 通知不是关键路径，读不到就保持安静
+  }
+}
+
+onMounted(refreshNotifications)
+
+async function openNotifications(): Promise<void> {
+  await refreshNotifications()
+  noticeVisible.value = true
+}
+
+async function onRead(item: NotificationItem): Promise<void> {
+  if (item.read) {
+    return
+  }
+  try {
+    await markRead(item.id)
+    await refreshNotifications()
+  } catch (cause) {
+    ElMessage.error(cause instanceof Error ? cause.message : String(cause))
+  }
+}
+
+async function onReadAll(): Promise<void> {
+  try {
+    await markAllRead()
+    await refreshNotifications()
+  } catch (cause) {
+    ElMessage.error(cause instanceof Error ? cause.message : String(cause))
+  }
+}
 
 /** 退出应用：先确认，再让后端关闭；窗口会随进程结束而关闭。 */
 async function onExit(): Promise<void> {
@@ -40,6 +90,9 @@ async function onExit(): Promise<void> {
         <RouterLink :class="{ active: isActive('memory') }" to="/memory">记忆</RouterLink>
         <RouterLink :class="{ active: isActive('schedule') }" to="/schedule">定时</RouterLink>
         <RouterLink :class="{ active: isActive('settings') }" to="/settings">设置</RouterLink>
+        <el-badge :value="unread" :hidden="unread === 0" class="bell">
+          <el-button size="small" text @click="openNotifications">通知</el-button>
+        </el-badge>
         <el-button class="exit" size="small" text type="danger" @click="onExit">
           退出应用
         </el-button>
@@ -48,6 +101,28 @@ async function onExit(): Promise<void> {
     <el-main>
       <RouterView />
     </el-main>
+
+    <el-dialog v-model="noticeVisible" title="通知" width="560px">
+      <el-empty v-if="notifications.length === 0" description="还没有通知" :image-size="60" />
+      <div
+        v-for="item in notifications"
+        :key="item.id"
+        class="notice"
+        :class="{ unread: !item.read }"
+        @click="onRead(item)"
+      >
+        <div class="notice-head">
+          <span class="notice-title">{{ item.title }}</span>
+          <el-tag v-if="!item.read" size="small" type="warning">未读</el-tag>
+        </div>
+        <div class="notice-body">{{ item.body }}</div>
+        <div class="notice-time">{{ item.createdAt }}</div>
+      </div>
+      <template #footer>
+        <el-button @click="noticeVisible = false">关闭</el-button>
+        <el-button type="primary" @click="onReadAll">全部已读</el-button>
+      </template>
+    </el-dialog>
   </el-container>
 </template>
 
@@ -99,5 +174,43 @@ async function onExit(): Promise<void> {
 
 .exit {
   margin-left: 4px;
+}
+
+.bell {
+  margin-right: 4px;
+}
+
+.notice {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border-bottom: 1px solid #f0f2f5;
+  cursor: pointer;
+}
+
+.notice.unread {
+  background: #fdf6ec;
+}
+
+.notice-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.notice-title {
+  font-weight: 600;
+}
+
+.notice-body {
+  color: #606266;
+  font-size: 13px;
+}
+
+.notice-time {
+  color: #c0c4cc;
+  font-size: 12px;
 }
 </style>
