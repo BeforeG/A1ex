@@ -45,4 +45,15 @@ public final class McpServerRepository {
     public boolean delete(String id) {
         return rows.delete(id);
     }
+
+    public record Discovery(String status, String toolsJson) {}
+
+    public void synced(String id, String status, String toolsJson) {
+        jdbc.update("UPDATE mcp_servers SET sync_status=?, discovered_tools=? WHERE id=?", status, toolsJson, id);
+    }
+
+    public Discovery discovery(String id) {
+        return jdbc.query("SELECT sync_status, discovered_tools FROM mcp_servers WHERE id=?",
+                r -> new Discovery(r.getString(1), r.getString(2)), id).getFirst();
+    }
 }

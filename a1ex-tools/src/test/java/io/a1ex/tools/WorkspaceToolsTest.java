@@ -1,0 +1,83 @@
+package io.a1ex.tools;
+
+import io.a1ex.common.error.*;
+import io.a1ex.common.model.*;
+import io.a1ex.storage.*;
+import io.a1ex.storage.repo.ToolSettingsRepository;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.io.TempDir;
+import java.nio.file.*;
+import java.util.*;
+import static org.assertj.core.api.Assertions.*;
+
+class WorkspaceToolsTest {
+    @TempDir Path temp;
+    Path root;
+    FileSnapshotManager files;
+    ToolRegistry tools;
+    SqliteDatabase db;
+    ToolContext context;
+
+    @BeforeEach void setup() throws Exception {
+        root = Files.createDirectory(temp.resolve("workspace")).toRealPath();
+        var paths = new DataDirectoryLayout(temp.resolve("data"));
+        files = new FileSnapshotManager(paths);
+        db = new SqliteDatabase(paths);
+        new SchemaMigrator(db).migrate();
+        tools = new ToolRegistry(new ToolSettingsRepository(db));
+        BuiltinTools.register(tools, files);
+        context = new ToolContext("c", "r", new Workspace("w", "test", root.toString(), null, ApprovalPolicy.ASK_BEFORE_RUN, null));
+    }
+
+    @AfterEach void close() { db.close(); }
+
+    @Test void rejectsTraversalWindowsPathsAndSymlinks() throws Exception {
+        for (String path : List.of("../escape", "..\\escape", "/tmp/out", "C:\\x", "\\\\network\\share", ".vault.key")) {
+            assertThatThrownBy(() -> files.write(root, path, "x")).isInstanceOf(SecurityViolationException.class);
+        }
+        if (root.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+            Files.createSymbolicLink(root.resolve("escape"), temp);
+            assertThatThrownBy(() -> files.write(root, "escape/bad", "x")).isInstanceOf(SecurityViolationException.class);
+        }
+        assertThat(temp.resolve("escape")).doesNotExist();
+    }
+
+    @Test void snapshotsRestoreOriginalAndPatchesRespectCrLf() throws Exception {
+        files.write(root, "sub/f", "a\r\nb\r\nc");
+        var change = files.patch(root, "sub/f", null, "new", 2, 2);
+        assertThat(change.preview()).contains("- b", "+ new");
+        assertThat(files.read(root, "sub/f")).isEqualTo("a\r\nnew\r\nc");
+        files.restore(root, "sub/f", change.snapshotId());
+        assertThat(files.read(root, "sub/f")).isEqualTo("a\r\nb\r\nc");
+        files.patch(root, "sub/f", "b", "a", 0, 0);
+        assertThatThrownBy(() -> files.patch(root, "sub/f", "a", "x", 0, 0)).isInstanceOf(ValidationException.class);
+    }
+
+    @Test void builtinRegistryExportsSpecsAndSearchSkipsBuildFolders() throws Exception {
+        assertThat(tools.specifications()).hasSize(8);
+        tools.require("write_file").execute(context, Map.of("path", "demo", "content", "hello\nworld"));
+        files.write(root, "target/build", "hello");
+        assertThat(tools.require("read_file").execute(context, Map.of("path", "demo", "startLine", 2))).isEqualTo("world");
+        assertThat(tools.require("search_files").execute(context, Map.of("pattern", "h.llo"))).contains("demo:1").doesNotContain("build");
+        tools.configure("read_file", false, null, null);
+        assertThat(tools.specifications()).hasSize(7);
+        assertThatThrownBy(() -> tools.require("read_file")).isInstanceOf(SecurityViolationException.class);
+        var copy = new ToolRegistry(new ToolSettingsRepository(db));
+        BuiltinTools.register(copy, files);
+        assertThat(copy.view("read_file").enabled()).isFalse();
+    }
+
+    @Test void policyScopesRememberedGrantsToExactOperation() {
+        var policy = new ToolPolicyEngine();
+        var write = tools.view("write_file");
+        assertThat(policy.decide(context, write, "x")).isEqualTo(ToolPolicyEngine.Action.ASK);
+        policy.remember(context, write, "x");
+        assertThat(policy.decide(context, write, "x")).isEqualTo(ToolPolicyEngine.Action.ALLOW);
+        assertThat(policy.decide(context, write, "y")).isEqualTo(ToolPolicyEngine.Action.ASK);
+        var auto = new ToolContext("other", "r", new Workspace("w", "name", root.toString(), null, ApprovalPolicy.AUTO_APPROVE_WORKSPACE, null));
+        assertThat(policy.decide(auto, write, "x")).isEqualTo(ToolPolicyEngine.Action.ALLOW);
+        assertThat(policy.decide(auto, tools.view("run_workspace_command"), "x")).isEqualTo(ToolPolicyEngine.Action.ASK);
+        assertThatThrownBy(() -> tools.configure("run_workspace_command", true, ToolRiskLevel.MUTATING, null))
+                .isInstanceOf(ValidationException.class);
+    }
+}

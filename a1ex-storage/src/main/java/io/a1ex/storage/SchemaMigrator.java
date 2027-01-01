@@ -6,7 +6,8 @@ import java.util.List;
 
 public final class SchemaMigrator {
     private static final List<String> MIGRATIONS = List.of(
-            "V1__core_tables.sql", "V2__rag_memory_identity.sql", "V3__scheduler_mcp_life.sql");
+            "V1__core_tables.sql", "V2__rag_memory_identity.sql", "V3__scheduler_mcp_life.sql",
+            "V4__tool_registry.sql");
     private final SqliteDatabase db;
 
     public SchemaMigrator(SqliteDatabase db) {

@@ -2,6 +2,9 @@ package io.a1ex.server.api;
 
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import io.a1ex.common.error.ValidationException;
+import io.a1ex.common.error.ResourceNotFoundException;
+import io.a1ex.llm.ModelProfileRegistry;
+import io.a1ex.llm.ProviderConnectionTester;
 import io.a1ex.common.model.*;
 import io.a1ex.common.util.SecretMasker;
 import io.a1ex.storage.ProviderCredentials;
@@ -16,19 +19,15 @@ import java.util.*;
 @RestController
 @RequestMapping("/api/v1/providers")
 public class ProviderController {
-    private static final List<ModelProfile> MODELS = List.of(
-            new ModelProfile("deepseek", "deepseek-chat", 65536, 8192, false, true, .72),
-            new ModelProfile("deepseek", "deepseek-reasoner", 65536, 8192, true, false, .72),
-            new ModelProfile("ollama", "qwen3:8b", 32768, 4096, true, true, .72),
-            new ModelProfile("kimi", "moonshot-v1-128k", 131072, 8192, false, true, .72),
-            new ModelProfile("kimi", "kimi-k2-0905-preview", 131072, 8192, false, true, .72),
-            new ModelProfile("openai", "gpt-4o", 131072, 16384, false, true, .72),
-            new ModelProfile("openai", "gpt-4.1", 131072, 16384, false, true, .72));
-
+    private final ModelProfileRegistry registry;
+    private final ProviderConnectionTester tester;
     private final ProviderRepository providers;
     private final ProviderCredentials credentials;
 
-    public ProviderController(ProviderRepository providers, ProviderCredentials credentials) {
+    public ProviderController(ProviderRepository providers, ProviderCredentials credentials,
+                              ModelProfileRegistry registry, ProviderConnectionTester tester) {
+        this.registry = registry;
+        this.tester = tester;
         this.providers = providers;
         this.credentials = credentials;
     }
@@ -52,7 +51,13 @@ public class ProviderController {
 
     @GetMapping("/models")
     Items<ModelProfile> models() {
-        return new Items<>(MODELS);
+        return new Items<>(registry.catalog(providers.list()));
+    }
+
+    @PostMapping("/{id}/test")
+    ProviderConnectionTester.Report test(@PathVariable String id) {
+        return tester.test(providers.find(id).orElseThrow(() ->
+                new ResourceNotFoundException("Provider not found")));
     }
 
     @PutMapping("/{id}")
@@ -61,10 +66,13 @@ public class ProviderController {
         validateUrl(input.baseUrl());
         var existing = providers.find(id);
         var current = credentials.get(id);
+        boolean changedOrigin = existing.isPresent() &&
+                !URI.create(existing.get().baseUrl()).resolve("/").equals(URI.create(input.baseUrl()).resolve("/"));
         String key = input.apiKey();
-        if (key == null || key.equals(SecretMasker.mask(current.apiKey()))) key = current.apiKey();
+        if (key == null || key.equals(SecretMasker.mask(current.apiKey()))) key = changedOrigin ? "" : current.apiKey();
         if (key.isBlank()) key = "";
-        var headers = new HashMap<>(input.extraHeaders() == null ? current.headers() : input.extraHeaders());
+        var headers = new HashMap<>(input.extraHeaders() == null && !changedOrigin ? current.headers()
+                : Objects.requireNonNullElse(input.extraHeaders(), Map.<String, String>of()));
         var masked = new HashMap<String, String>();
         for (var entry : headers.entrySet()) {
             String name = entry.getKey();
@@ -73,7 +81,10 @@ public class ProviderController {
                 throw new ValidationException("Invalid provider header");
             }
             String prior = current.headers().get(name);
-            if (prior != null && value.equals(SecretMasker.mask(prior))) entry.setValue(prior);
+            if (prior != null && value.equals(SecretMasker.mask(prior))) {
+                if (changedOrigin) throw new ValidationException("Re-enter custom headers for a new provider origin");
+                entry.setValue(prior);
+            }
             masked.put(name, SecretMasker.mask(entry.getValue()));
         }
         boolean enabled = input.enabled() == null ? existing.map(ProviderConfig::enabled).orElse(true) : input.enabled();
@@ -83,6 +94,7 @@ public class ProviderController {
         var config = new ProviderConfig(id, input.displayName(), input.providerType(), input.authMode(),
                 input.baseUrl(), input.defaultModel(), masked, input.contextWindowOverride(), enabled, primary);
         credentials.save(config, new ProviderCredentials.Secrets(key, headers));
+        registry.discovered(id, List.of());
         return view(config);
     }
 

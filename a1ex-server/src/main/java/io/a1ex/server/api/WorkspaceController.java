@@ -5,6 +5,7 @@ import io.a1ex.common.model.ApprovalPolicy;
 import io.a1ex.common.model.Workspace;
 import io.a1ex.common.util.Ids;
 import io.a1ex.storage.repo.WorkspaceRepository;
+import io.a1ex.tools.FileSnapshotManager;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
@@ -17,8 +18,33 @@ import java.time.Instant;
 public class WorkspaceController {
     private final WorkspaceRepository workspaces;
 
-    public WorkspaceController(WorkspaceRepository workspaces) {
+    private final FileSnapshotManager files;
+
+    public WorkspaceController(WorkspaceRepository workspaces, FileSnapshotManager files) {
         this.workspaces = workspaces;
+        this.files = files;
+    }
+
+    public record FileBody(String path, String content) {}
+
+    private Path root(String id) {
+        return Path.of(workspaces.find(id).orElseThrow(() -> new ResourceNotFoundException("Workspace not found")).rootPath());
+    }
+
+    @GetMapping("/{id}/tree")
+    Items<FileSnapshotManager.Node> tree(@PathVariable String id, @RequestParam(defaultValue = "") String path,
+                                         @RequestParam(defaultValue = "2") int depth) throws IOException {
+        return new Items<>(files.tree(root(id), path, depth));
+    }
+
+    @GetMapping("/{id}/file")
+    FileBody file(@PathVariable String id, @RequestParam String path) throws IOException {
+        return new FileBody(path, files.read(root(id), path));
+    }
+
+    @PutMapping("/{id}/file")
+    FileSnapshotManager.Change save(@PathVariable String id, @RequestBody FileBody body) throws IOException {
+        return files.write(root(id), body.path(), body.content());
     }
 
     public record Input(String name, String rootPath, String description, ApprovalPolicy approvalPolicy) {}

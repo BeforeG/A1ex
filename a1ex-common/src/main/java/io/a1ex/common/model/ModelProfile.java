@@ -7,5 +7,15 @@ public record ModelProfile(
         int maxOutputTokens,
         boolean supportsReasoning,
         boolean supportsTools,
-        double compactionRatio) {
+        double compactionRatio,
+        int maxToolResultChars) {
+    public ModelProfile(String providerId, String modelId, int contextWindow, int maxOutputTokens,
+                        boolean supportsReasoning, boolean supportsTools, double compactionRatio) {
+        this(providerId, modelId, contextWindow, maxOutputTokens, supportsReasoning, supportsTools,
+                compactionRatio, Math.min(16000, Math.max(128, contextWindow / 6)));
+    }
+
+    public int softThreshold() {
+        return (int) ((contextWindow - maxOutputTokens) * compactionRatio);
+    }
 }

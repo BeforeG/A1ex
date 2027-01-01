@@ -6,6 +6,7 @@ import io.a1ex.common.util.JsonCodec;
 import io.a1ex.storage.SqliteDatabase;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -50,6 +51,17 @@ public final class ConversationRepository {
 
     public boolean delete(String id) {
         return rows.delete(id);
+    }
+
+    public void touch(String id, int tokens, Instant when) {
+        jdbc.update("UPDATE conversations SET estimated_tokens=?, updated_at=? WHERE id=?", tokens, when, id);
+    }
+
+    public boolean advanceSummary(Conversation previous, String summary, String throughId, int tokens) {
+        return jdbc.update("""
+                UPDATE conversations SET summary_text=?, summary_up_to_msg_id=?, estimated_tokens=?,
+                    compacted_count=compacted_count+1 WHERE id=? AND compacted_count=?
+                """, summary, throughId, tokens, previous.id(), previous.compactedCount()) == 1;
     }
 
     public List<Conversation> list(String workspaceId, boolean archived) {
