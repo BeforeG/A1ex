@@ -7,31 +7,8 @@ on:
     branches: [ main ]
 
 jobs:
-  backend-verify:
-    name: Backend Build & Test (Java 21)
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
-        with:
-          java-version: '21'
-          distribution: 'temurin'
-          cache: 'maven'
-
-      - name: Run Maven verify (when pom.xml exists)
-        run: |
-          if [ -f pom.xml ]; then
-            chmod +x mvnw
-            ./mvnw -B verify
-          else
-            echo "No pom.xml yet; skipping backend verify for bootstrap commit."
-          fi
-
   frontend-verify:
-    name: Frontend Typecheck & Build (Node 22)
+    name: Frontend Typecheck, Test & Build (Node 22)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -41,15 +18,51 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
 
-      - name: Build frontend (when web/package.json exists)
+      - name: Install, test, and build frontend
         run: |
-          if [ -f web/package.json ]; then
-            cd web
-            npm ci
-            npm run typecheck
-            npm test
-            npm run build
-          else
-            echo "No web/package.json yet; skipping frontend verify for bootstrap commit."
-          fi
+          cd web
+          npm ci
+          npm run typecheck
+          npm test
+          npm run build
+
+      - name: Upload built frontend artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+
+  backend-verify:
+    name: Backend Build, Full Test Suite & Fat JAR (Java 21)
+    needs: frontend-verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download built frontend bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'maven'
+
+      - name: Run Maven full verify & package Fat JAR
+        run: |
+          chmod +x mvnw
+          ./mvnw -B clean verify
+
+      - name: Verify frontend embedded inside Fat JAR
+        run: |
+          jar tf a1ex-server/target/a1ex-server-1.0.0.jar | grep -q "BOOT-INF/classes/static/index.html"
+          jar tf a1ex-server/target/a1ex-server-1.0.0.jar | grep -q "BOOT-INF/classes/static/a1ex-mark.png"
+          echo "Verified React SPA + brand emblem bundled inside executable Fat JAR!"
