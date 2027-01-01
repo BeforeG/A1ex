@@ -48,6 +48,7 @@ jobs:
             cd web
             npm ci
             npm run typecheck
+            npm test
             npm run build
           else
             echo "No web/package.json yet; skipping frontend verify for bootstrap commit."
