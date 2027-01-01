@@ -1,0 +1,47 @@
+# Java / Maven
+target/
+*.class
+*.jar
+*.war
+*.ear
+*.nar
+!a1ex-server/target/release/
+!.mvn/wrapper/maven-wrapper.jar
+
+# IntelliJ IDEA
+.idea/workspace.xml
+.idea/tasks.xml
+.idea/usage.statistics.xml
+.idea/shelf/
+.idea/httpRequests/
+*.iws
+*.ipr
+*.iml
+out/
+
+# Node / Frontend
+web/node_modules/
+web/dist/
+web/.vite/
+*.tsbuildinfo
+npm-debug.log*
+
+# Local runtime data & secrets
+.a1ex/
+data/
+*.db
+*.db-shm
+*.db-wal
+*.env
+.env.*
+secrets.json
+*.key
+
+# Office temporary lock files & OS noise
+~$*.docx
+~$*.xlsx
+~$*.pptx
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
