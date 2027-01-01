@@ -30,11 +30,11 @@ class ApprovalGateTest {
         var ids = new ConcurrentHashMap<String, String>();
         var ready = new CountDownLatch(2);
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            var one = executor.submit(() -> gate.await("r", "1", tool, "{}", e -> {
+            var one = executor.submit(() -> gate.await("r", "chat", "1", tool, "{}", e -> {
                 ids.put(e.callId(), e.approvalId());
                 ready.countDown();
             }));
-            var two = executor.submit(() -> gate.await("r", "2", tool, "{}", e -> {
+            var two = executor.submit(() -> gate.await("r", "chat", "2", tool, "{}", e -> {
                 ids.put(e.callId(), e.approvalId());
                 ready.countDown();
             }));
@@ -51,7 +51,7 @@ class ApprovalGateTest {
 
     @Test void timeoutDoesNotGrantAccess() {
         var gate = new ApprovalGate(approvals, Duration.ofMillis(20));
-        assertThat(gate.await("r", "c", tool, "{}", ignored -> {}).approved()).isFalse();
+        assertThat(gate.await("r", "chat", "c", tool, "{}", ignored -> {}).approved()).isFalse();
         assertThat(approvals.list().getFirst().status()).isEqualTo(ApprovalStatus.EXPIRED);
     }
 }

@@ -5,6 +5,7 @@ import {
   Cpu,
   Download,
   Plug,
+  Plus,
   Power,
   RefreshCw,
   Save,
@@ -43,7 +44,28 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [tab, setTab] = useState<'providers' | 'tools' | 'system'>('providers');
 
   // Provider edit states
-  const [drafts, setDrafts] = useState<Record<string, { baseUrl: string; defaultModel: string; authMode: AuthMode; apiKey: string; enabled: boolean; isDefault: boolean }>>({});
+  const [drafts, setDrafts] = useState<
+    Record<
+      string,
+      {
+        baseUrl: string;
+        defaultModel: string;
+        authMode: AuthMode;
+        apiKey: string;
+        contextWindowOverride: string;
+        headersText: string;
+        enabled: boolean;
+        isDefault: boolean;
+      }
+    >
+  >({});
+  const [addingCustom, setAddingCustom] = useState(false);
+  const [customId, setCustomId] = useState('');
+  const [customName, setCustomName] = useState('');
+  const [customUrl, setCustomUrl] = useState('');
+  const [customModel, setCustomModel] = useState('');
+  const [customKey, setCustomKey] = useState('');
+  const [customAuth, setCustomAuth] = useState<AuthMode>('SUBSCRIPTION_PROXY');
   const [testingId, setTestingId] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<Record<string, { ok: boolean; text: string; models: string[] }>>({});
 
@@ -71,6 +93,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         defaultModel: p.defaultModel,
         authMode: p.authMode,
         apiKey: '',
+        contextWindowOverride: p.contextWindowOverride ? String(p.contextWindowOverride) : '',
+        headersText: Object.entries(p.extraHeaders ?? {})
+          .map(([k, v]) => `${k}: ${v}`)
+          .join('\n'),
         enabled: p.enabled,
         isDefault: p.isDefault,
       };
@@ -97,10 +123,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     void loadToolsAndSystem();
   }, []);
 
+  const parseHeaders = (raw: string): Record<string, string> => {
+    const out: Record<string, string> = {};
+    for (const line of raw.split('\n')) {
+      const idx = line.indexOf(':');
+      if (idx > 0) {
+        const k = line.slice(0, idx).trim();
+        const v = line.slice(idx + 1).trim();
+        if (k) out[k] = v;
+      }
+    }
+    return out;
+  };
+
   const handleSaveProvider = async (p: ProviderView) => {
     const d = drafts[p.id];
     if (!d) return;
     try {
+      const ctxVal = d.contextWindowOverride.trim() ? Number(d.contextWindowOverride.trim()) : null;
       await api.saveProvider(p.id, {
         displayName: p.displayName,
         providerType: p.providerType,
@@ -108,11 +148,40 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         baseUrl: d.baseUrl.trim(),
         apiKey: d.apiKey.trim() || undefined,
         defaultModel: d.defaultModel.trim(),
+        extraHeaders: parseHeaders(d.headersText),
+        contextWindowOverride: ctxVal && ctxVal > 0 ? ctxVal : null,
         enabled: d.enabled,
         isDefault: d.isDefault,
       });
       await onRefreshProviders();
       onToast(`${p.displayName} 配置已加密保存`, 'success');
+    } catch (err) {
+      onToast((err as Error).message, 'error');
+    }
+  };
+
+  const handleCreateCustomProvider = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!customId.trim() || !customName.trim() || !customUrl.trim() || !customModel.trim()) return;
+    try {
+      await api.saveProvider(customId.trim(), {
+        displayName: customName.trim(),
+        providerType: 'CUSTOM',
+        authMode: customAuth,
+        baseUrl: customUrl.trim(),
+        apiKey: customKey.trim() || undefined,
+        defaultModel: customModel.trim(),
+        enabled: true,
+        isDefault: false,
+      });
+      setAddingCustom(false);
+      setCustomId('');
+      setCustomName('');
+      setCustomUrl('');
+      setCustomModel('');
+      setCustomKey('');
+      await onRefreshProviders();
+      onToast('自定义供应商 / 订阅代理已添加', 'success');
     } catch (err) {
       onToast((err as Error).message, 'error');
     }
@@ -228,7 +297,39 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       <div className="flex-1 overflow-y-auto p-6">
         <div className="max-w-5xl mx-auto">
           {tab === 'providers' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-4">
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setAddingCustom((v) => !v)}
+                  className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  新增自定义供应商 / 订阅代理
+                </button>
+              </div>
+
+              {addingCustom && (
+                <form
+                  onSubmit={(e) => void handleCreateCustomProvider(e)}
+                  className="rounded-2xl border border-[var(--accent-ring)] bg-[var(--bg-surface)] p-4 grid grid-cols-1 md:grid-cols-6 gap-2.5 text-xs animate-fade-up"
+                >
+                  <input required value={customId} onChange={(e) => setCustomId(e.target.value)} placeholder="ID（如 my-relay）" className="rounded-xl px-3 py-2 font-mono-code border border-[var(--border-soft)] bg-[var(--bg-canvas)]" />
+                  <input required value={customName} onChange={(e) => setCustomName(e.target.value)} placeholder="显示名称" className="rounded-xl px-3 py-2 border border-[var(--border-soft)] bg-[var(--bg-canvas)]" />
+                  <input required value={customUrl} onChange={(e) => setCustomUrl(e.target.value)} placeholder="https://relay.example.com/v1" className="md:col-span-2 rounded-xl px-3 py-2 font-mono-code border border-[var(--border-soft)] bg-[var(--bg-canvas)]" />
+                  <input required value={customModel} onChange={(e) => setCustomModel(e.target.value)} placeholder="默认模型 ID" className="rounded-xl px-3 py-2 font-mono-code border border-[var(--border-soft)] bg-[var(--bg-canvas)]" />
+                  <select value={customAuth} onChange={(e) => setCustomAuth(e.target.value as AuthMode)} className="rounded-xl px-2.5 py-2 border border-[var(--border-soft)] bg-[var(--bg-canvas)]">
+                    <option value="SUBSCRIPTION_PROXY">订阅 / 中转代理</option>
+                    <option value="API_KEY">API Key</option>
+                  </select>
+                  <input type="password" value={customKey} onChange={(e) => setCustomKey(e.target.value)} placeholder="API Key / Token" className="md:col-span-4 rounded-xl px-3 py-2 font-mono-code border border-[var(--border-soft)] bg-[var(--bg-canvas)]" />
+                  <button type="submit" className="md:col-span-2 rounded-xl py-2 font-medium bg-[var(--accent)] text-white cursor-pointer">
+                    加密保存并添加
+                  </button>
+                </form>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {providers.map((p) => {
                 const d = drafts[p.id];
                 if (!d) return null;
@@ -310,6 +411,28 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           />
                         </div>
                       )}
+
+                      <details className="pt-0.5">
+                        <summary className="text-[11px] text-[var(--ink-muted)] cursor-pointer hover:text-[var(--ink-secondary)]">
+                          高级配置（上下文窗口覆盖 / 自定义代理请求头）
+                        </summary>
+                        <div className="mt-2 space-y-2">
+                          <input
+                            type="number"
+                            value={d.contextWindowOverride}
+                            onChange={(e) => setDrafts((m) => ({ ...m, [p.id]: { ...d, contextWindowOverride: e.target.value } }))}
+                            placeholder="上下文窗口覆盖（留空用模型默认，如 128000）"
+                            className="w-full rounded-xl px-2.5 py-1.5 font-mono-code border border-[var(--border-soft)] bg-[var(--bg-canvas)]"
+                          />
+                          <textarea
+                            rows={2}
+                            value={d.headersText}
+                            onChange={(e) => setDrafts((m) => ({ ...m, [p.id]: { ...d, headersText: e.target.value } }))}
+                            placeholder="自定义请求头，每行一个（如 X-Subscription-Tier: pro）"
+                            className="w-full rounded-xl px-2.5 py-1.5 font-mono-code border border-[var(--border-soft)] bg-[var(--bg-canvas)]"
+                          />
+                        </div>
+                      </details>
                     </div>
 
                     {tr && (
@@ -356,6 +479,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </div>
                 );
               })}
+              </div>
             </div>
           )}
 
@@ -500,7 +624,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     A1ex 本地引擎运行状态：{health?.status ?? 'CHECKING'}
                   </div>
                   <div className="text-xs font-mono-code text-[var(--ink-muted)]">
-                    Java {health?.javaVersion ?? '21'} · 数据目录 {health?.dataDir ?? '~/.a1ex'} · 累计用量 {totalTokens.toLocaleString()} tokens
+                    Java {health?.javaVersion ?? '21'} · 嵌入引擎 {health?.embeddingEngine ?? 'bge-small-zh-v1.5-q'} · 数据目录 {health?.dataDir ?? '~/.a1ex'} · 累计用量 {totalTokens.toLocaleString()} tokens
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
@@ -579,6 +703,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             <th>模型</th>
                             <th className="text-right">输入 Token</th>
                             <th className="text-right">输出 Token</th>
+                            <th className="text-right">预估费用</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[var(--border-soft)] font-mono-code">
@@ -589,6 +714,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               <td>{u.modelId}</td>
                               <td className="text-right">{u.promptTokens.toLocaleString()}</td>
                               <td className="text-right">{u.completionTokens.toLocaleString()}</td>
+                              <td className="text-right">${Number(u.estimatedCostUsd ?? 0).toFixed(4)}</td>
                             </tr>
                           ))}
                         </tbody>

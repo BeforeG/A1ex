@@ -28,6 +28,7 @@ export interface SystemHealth {
   dataDir: string;
   dbStatus: string;
   activeProvider: string | null;
+  embeddingEngine?: string;
   uptimeSeconds: number;
 }
 
@@ -114,6 +115,13 @@ export interface FileTreeNode {
   directory: boolean;
   size: number;
   children?: FileTreeNode[];
+}
+
+export interface FileSnapshotItem {
+  id: string;
+  path: string;
+  createdAt: string;
+  sizeBytes: number;
 }
 
 export interface RagCitation {

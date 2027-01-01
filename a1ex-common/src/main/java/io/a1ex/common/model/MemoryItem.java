@@ -17,6 +17,7 @@ public record MemoryItem(
         Instant lastAccessedAt,
         Instant createdAt) {
     public MemoryItem {
+        if (lastAccessedAt == null) lastAccessedAt = createdAt;
         tags = tags == null ? List.of() : List.copyOf(tags);
     }
 }

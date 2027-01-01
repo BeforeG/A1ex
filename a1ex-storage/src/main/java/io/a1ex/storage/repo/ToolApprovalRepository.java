@@ -15,17 +15,17 @@ public final class ToolApprovalRepository {
     public ToolApprovalRepository(SqliteDatabase db) {
         jdbc = new Jdbc(db);
         rows = new JdbcTable<>(jdbc, "tool_approvals",
-                "id, run_id, call_id, tool_name, summary, arguments_json, risk_level, status, note, " +
+                "id, run_id, conversation_id, call_id, tool_name, summary, arguments_json, risk_level, status, note, " +
                 "created_at, resolved_at",
                 ToolApprovalRepository::read, v -> new Object[]{
-                    v.id(), v.runId(), v.callId(), v.toolName(), v.summary(), v.argumentsJson(),
+                    v.id(), v.runId(), v.conversationId(), v.callId(), v.toolName(), v.summary(), v.argumentsJson(),
                     v.riskLevel(), v.status(), v.note(), v.createdAt(), v.resolvedAt()
                 });
     }
 
     private static ToolApprovalRequest read(ResultSet r) throws SQLException {
         return new ToolApprovalRequest(
-                r.getString("id"), r.getString("run_id"), r.getString("call_id"),
+                r.getString("id"), r.getString("run_id"), r.getString("conversation_id"), r.getString("call_id"),
                 r.getString("tool_name"), r.getString("summary"), r.getString("arguments_json"),
                 ToolRiskLevel.valueOf(r.getString("risk_level")),
                 ApprovalStatus.valueOf(r.getString("status")), r.getString("note"),

@@ -20,14 +20,14 @@ public final class ApprovalGate {
         repo.pending().forEach(r -> repo.resolve(r.id(), ApprovalStatus.CANCELLED, "Server restarted", Instant.now()));
     }
 
-    public ApprovalDecision await(String runId, String callId, ToolRegistry.View tool, String arguments,
+    public ApprovalDecision await(String runId, String conversationId, String callId, ToolRegistry.View tool, String arguments,
                                   Consumer<ApprovalRequired> notify) {
         String id = Ids.next();
         String summary = SecretMasker.redact(tool.description());
         var future = new CompletableFuture<ApprovalDecision>();
         waiting.put(id, future);
         try {
-            repo.save(new ToolApprovalRequest(id, runId, callId, tool.name(), summary, arguments, tool.riskLevel(),
+            repo.save(new ToolApprovalRequest(id, runId, conversationId, callId, tool.name(), summary, arguments, tool.riskLevel(),
                     ApprovalStatus.PENDING, null, Instant.now(), null));
             notify.accept(new ApprovalRequired(runId, id, callId, tool.name(), summary, arguments, tool.riskLevel()));
             return future.get(timeout.toMillis(), TimeUnit.MILLISECONDS);

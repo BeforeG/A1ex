@@ -25,7 +25,7 @@ import static org.springframework.http.MediaType.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest
+@SpringBootTest(properties = "a1ex.rag.embedding=hashed")
 @AutoConfigureMockMvc
 @DirtiesContext
 class AgentApiIntegrationTest {
@@ -92,13 +92,16 @@ class AgentApiIntegrationTest {
     @Test void conversationCrudStreamAndManualCompaction() throws Exception {
         String id = create("conversations", Map.of("title", "demo"));
         String path = API + "conversations/" + id;
+        var noOp = result(post(path + "/compact"), 200);
+        assertThat(noOp.get("summaryText").asText()).isEmpty();
+        assertThat(noOp.get("compactedMessages").asInt()).isZero();
         var updated = result(patch(path).contentType(APPLICATION_JSON).content("{\"title\":\"new\"}"), 200);
         assertThat(updated.get("title").asText()).isEqualTo("new");
         assertThat(finish(start(id, false))).contains("event:run_started", "event:thinking", "event:token", "event:done");
         var detail = result(get(path), 200);
         assertThat(detail.get("messages").size()).isEqualTo(2);
         assertThat(detail.get("contextWindow").asInt()).isEqualTo(65536);
-        assertThat(result(post(path + "/compact"), 200).get("compacted").asBoolean()).isTrue();
+        assertThat(result(post(path + "/compact"), 200).get("compactedMessages").asInt()).isOne();
         assertThat(result(get(path), 200).get("summaryText").asText()).isEqualTo("answer");
         result(patch(path).contentType(APPLICATION_JSON).content("{\"archived\":true}"), 200);
         mvc.perform(get(API + "conversations?archived=true")).andExpect(jsonPath("$.items[*].id", hasItem(id)));
@@ -111,6 +114,7 @@ class AgentApiIntegrationTest {
         String id = create("conversations", Map.of("workspaceId", w));
         var stream = start(id, true);
         var approval = pending();
+        assertThat(approval.get("conversationId").asText()).isEqualTo(id);
         assertThat(workspace.resolve("out.txt")).doesNotExist();
         String decision = API + "approvals/" + approval.get("id").asText() + "/decision";
         result(post(decision).contentType(APPLICATION_JSON).content("{\"approved\":true}"), 200);
@@ -143,12 +147,40 @@ class AgentApiIntegrationTest {
         mvc.perform(get(route + "/file").param("path", "../secret")).andExpect(status().isForbidden());
     }
 
+    @Test void snapshotHistoryAndRollbackAreScopedAndReversible(@TempDir Path dir) throws Exception {
+        var original = Files.writeString(dir.resolve("demo.txt"), "原文");
+        String owner = create("workspaces", Map.of("name", "one", "rootPath", dir.toString()));
+        String other = create("workspaces", Map.of("name", "two", "rootPath", Files.createDirectory(dir.resolve("two")).toString()));
+        String base = API + "workspaces/" + owner;
+        String history = base + "/snapshots";
+        var saved = result(put(base + "/file").contentType(APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("path", "demo.txt", "content", "after"))), 200);
+        String id = saved.get("snapshotPath").asText();
+        var snapshot = result(get(history).param("path", "./demo.txt"), 200).at("/items/0");
+        assertThat(snapshot.get("id").asText()).isEqualTo(id);
+        assertThat(snapshot.get("sizeBytes").asLong()).isEqualTo(6);
+        assertThat(snapshot.get("createdAt").isTextual()).isTrue();
+        assertThat(result(get(history).param("path", "other.txt"), 200).get("items").isEmpty()).isTrue();
+        mvc.perform(get(history).param("path", "../escape")).andExpect(status().isForbidden());
+        mvc.perform(post(API + "workspaces/" + other + "/snapshots/" + id + "/restore"))
+                .andExpect(status().isNotFound());
+        var rollback = result(post(history + "/" + id + "/restore"), 200);
+        assertThat(original).hasContent("原文");
+        assertThat(rollback.get("path").asText()).isEqualTo("demo.txt");
+        assertThat(rollback.get("restoredFrom").asText()).isEqualTo(id);
+        String backup = rollback.get("backupSnapshotId").asText();
+        assertThat(result(get(history), 200).at("/items/0/id").asText()).isEqualTo(backup);
+        result(post(history + "/" + backup + "/restore"), 200);
+        assertThat(original).hasContent("after");
+    }
+
     @Test void registryAndCliManagement() throws Exception {
         String id = create("cli-tools", Map.of("name", "version", "commandTemplate", "java -version"));
         mvc.perform(get(API + "cli-tools")).andExpect(jsonPath("$.items[*].id", hasItem(id)));
         mvc.perform(get(API + "tools")).andExpect(jsonPath("$.items[*].name", hasItem("version")));
         var updated = result(patch(API + "tools/version").contentType(APPLICATION_JSON).content("{\"enabled\":false}"), 200);
         assertThat(updated.get("enabled").asBoolean()).isFalse();
+        assertThat(updated.get("source").asText()).isEqualTo("cli");
         assertThat(result(get(API + "cli-tools"), 200).at("/items/0/enabled").asBoolean()).isFalse();
         mvc.perform(delete(API + "cli-tools/" + id)).andExpect(status().isNoContent());
     }
@@ -196,6 +228,8 @@ class AgentApiIntegrationTest {
             assertThat(result(get(API + "mcp/servers"), 200).toString()).doesNotContain("private-credential");
             var sync = result(post(API + "mcp/servers/" + id + "/sync"), 200);
             assertThat(sync.get("status").asText()).isEqualTo("READY");
+            assertThat(sync.at("/tools/0/name").asText()).isEqualTo("demo");
+            assertThat(sync.get("args").isArray()).isTrue();
             mvc.perform(get(API + "tools")).andExpect(jsonPath("$.items[*].name", hasItem("mcp_test_demo")));
             mvc.perform(delete(API + "mcp/servers/" + id)).andExpect(status().isNoContent());
         } finally {

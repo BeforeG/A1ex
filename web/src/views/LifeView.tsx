@@ -3,6 +3,7 @@ import {
   AlarmClock,
   CheckCircle2,
   Circle,
+  Globe,
   Mail,
   Plus,
   Send,
@@ -46,6 +47,7 @@ export const LifeView: React.FC<LifeViewProps> = ({ onToast }) => {
   const [quoteSource, setQuoteSource] = useState('');
   const [quotePrice, setQuotePrice] = useState('');
   const [quoteUrl, setQuoteUrl] = useState('');
+  const [fetchingPriceId, setFetchingPriceId] = useState<string | null>(null);
 
   // Email
   const [emailConfig, setEmailConfig] = useState<EmailConfigView | null>(null);
@@ -184,6 +186,26 @@ export const LifeView: React.FC<LifeViewProps> = ({ onToast }) => {
       onToast('价格记录已更新', 'success');
     } catch (err) {
       onToast((err as Error).message, 'error');
+    }
+  };
+
+  const handleAutoFetchPrice = async (watchId: string) => {
+    if (!quoteUrl.trim()) return;
+    setFetchingPriceId(watchId);
+    try {
+      const res = await api.fetchPriceQuote(watchId, {
+        url: quoteUrl.trim(),
+        sourceName: quoteSource.trim() || undefined,
+      });
+      setQuoteWatchId(null);
+      setQuoteUrl('');
+      setQuoteSource('');
+      await loadAll();
+      onToast(`自动抓价成功：¥${res.snapshot.price}（来源 ${res.snapshot.sourceName}）`, 'success');
+    } catch (err) {
+      onToast((err as Error).message, 'error');
+    } finally {
+      setFetchingPriceId(null);
     }
   };
 
@@ -602,27 +624,46 @@ export const LifeView: React.FC<LifeViewProps> = ({ onToast }) => {
                       {renderSparkline(w)}
 
                       {quoteWatchId === w.id && (
-                        <form onSubmit={(e) => void handleAddQuote(e)} className="grid grid-cols-3 gap-2 pt-1">
-                          <input
-                            required
-                            value={quoteSource}
-                            onChange={(e) => setQuoteSource(e.target.value)}
-                            placeholder="平台（京东/淘宝）"
-                            className="rounded-lg px-2.5 py-1.5 text-xs border border-[var(--border-soft)] bg-[var(--bg-canvas)]"
-                          />
-                          <input
-                            required
-                            type="number"
-                            step="0.01"
-                            value={quotePrice}
-                            onChange={(e) => setQuotePrice(e.target.value)}
-                            placeholder="价格"
-                            className="rounded-lg px-2.5 py-1.5 text-xs font-mono-code border border-[var(--border-soft)] bg-[var(--bg-canvas)]"
-                          />
-                          <button type="submit" className="rounded-lg text-xs bg-[var(--accent)] text-white cursor-pointer">
-                            记录
-                          </button>
-                        </form>
+                        <div className="space-y-2 pt-1">
+                          <form onSubmit={(e) => void handleAddQuote(e)} className="grid grid-cols-3 gap-2">
+                            <input
+                              required
+                              value={quoteSource}
+                              onChange={(e) => setQuoteSource(e.target.value)}
+                              placeholder="平台（京东/淘宝）"
+                              className="rounded-lg px-2.5 py-1.5 text-xs border border-[var(--border-soft)] bg-[var(--bg-canvas)]"
+                            />
+                            <input
+                              required
+                              type="number"
+                              step="0.01"
+                              value={quotePrice}
+                              onChange={(e) => setQuotePrice(e.target.value)}
+                              placeholder="手工录入价格"
+                              className="rounded-lg px-2.5 py-1.5 text-xs font-mono-code border border-[var(--border-soft)] bg-[var(--bg-canvas)]"
+                            />
+                            <button type="submit" className="rounded-lg text-xs bg-[var(--accent)] text-white cursor-pointer">
+                              手工记录
+                            </button>
+                          </form>
+                          <div className="flex gap-2">
+                            <input
+                              value={quoteUrl}
+                              onChange={(e) => setQuoteUrl(e.target.value)}
+                              placeholder="或粘贴商品网页 URL 自动解析价格（SSRF 防护）…"
+                              className="flex-1 rounded-lg px-2.5 py-1.5 text-xs font-mono-code border border-[var(--border-soft)] bg-[var(--bg-canvas)]"
+                            />
+                            <button
+                              type="button"
+                              disabled={fetchingPriceId === w.id || !quoteUrl.trim()}
+                              onClick={() => void handleAutoFetchPrice(w.id)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs border border-[var(--border-strong)] bg-[var(--bg-canvas)] text-[var(--ink-primary)] disabled:opacity-40 cursor-pointer"
+                            >
+                              <Globe className="w-3 h-3" />
+                              {fetchingPriceId === w.id ? '抓取中…' : '自动抓价'}
+                            </button>
+                          </div>
+                        </div>
                       )}
 
                       {w.snapshots.length > 0 && (

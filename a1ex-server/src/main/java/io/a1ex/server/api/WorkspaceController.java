@@ -5,6 +5,7 @@ import io.a1ex.common.model.ApprovalPolicy;
 import io.a1ex.common.model.Workspace;
 import io.a1ex.common.util.Ids;
 import io.a1ex.storage.repo.WorkspaceRepository;
+import io.a1ex.storage.repo.FileSnapshotRepository.Snapshot;
 import io.a1ex.tools.FileSnapshotManager;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -45,6 +46,16 @@ public class WorkspaceController {
     @PutMapping("/{id}/file")
     FileSnapshotManager.Change save(@PathVariable String id, @RequestBody FileBody body) throws IOException {
         return files.write(root(id), body.path(), body.content());
+    }
+
+    @GetMapping("/{id}/snapshots")
+    Items<Snapshot> snapshots(@PathVariable String id, @RequestParam(required = false) String path) {
+        return new Items<>(files.list(root(id), path));
+    }
+
+    @PostMapping("/{id}/snapshots/{snapshotId}/restore")
+    FileSnapshotManager.Restoration restore(@PathVariable String id, @PathVariable String snapshotId) throws IOException {
+        return files.restore(root(id), snapshotId);
     }
 
     public record Input(String name, String rootPath, String description, ApprovalPolicy approvalPolicy) {}

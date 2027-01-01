@@ -12,7 +12,15 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public final class ToolRegistry {
     public record View(String name, String description, String category, ToolRiskLevel riskLevel,
-                       ApprovalPolicy approvalPolicy, Map<String, Object> parametersSchema, boolean enabled) {}
+                       ApprovalPolicy approvalPolicy, Map<String, Object> parametersSchema, boolean enabled) {
+        @com.fasterxml.jackson.annotation.JsonProperty
+        public String source() {
+            return switch (category) {
+                case "cli", "mcp" -> category;
+                default -> "builtin";
+            };
+        }
+    }
     private final Map<String, A1exTool> tools = new ConcurrentHashMap<>();
     private final Map<String, Setting> settings = new ConcurrentHashMap<>();
     private final ToolSettingsRepository repository;

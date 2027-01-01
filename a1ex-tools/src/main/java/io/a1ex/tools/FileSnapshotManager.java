@@ -1,6 +1,10 @@
 package io.a1ex.tools;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import io.a1ex.common.error.*;
+import io.a1ex.storage.repo.FileSnapshotRepository;
+import io.a1ex.storage.repo.FileSnapshotRepository.Snapshot;
 import io.a1ex.common.util.Ids;
 import io.a1ex.storage.DataDirectoryLayout;
 import java.io.IOException;
@@ -12,13 +16,20 @@ import java.util.stream.Stream;
 import static io.a1ex.tools.WorkspacePathGuard.resolve;
 
 public final class FileSnapshotManager {
-    public record Change(String path, String snapshotId, String preview) {}
+    public record Change(String path, String snapshotId, String preview) {
+        @JsonProperty @JsonInclude(JsonInclude.Include.NON_NULL)
+        public String snapshotPath() { return snapshotId; }
+    }
+    public record Restoration(String path, String restoredFrom,
+                              @JsonInclude(JsonInclude.Include.NON_NULL) String backupSnapshotId) {}
     public record Node(String path, String name, boolean directory, long size, List<Node> children) {}
     private final Path snapshots;
+    private final FileSnapshotRepository history;
     private static final int MAX_BYTES = 1024 * 1024;
     private static final Set<String> SKIP = Set.of(".git", "node_modules", "target", ".a1ex");
 
-    public FileSnapshotManager(DataDirectoryLayout layout) {
+    public FileSnapshotManager(DataDirectoryLayout layout, FileSnapshotRepository history) {
+        this.history = history;
         snapshots = layout.snapshots();
     }
 
@@ -30,7 +41,13 @@ public final class FileSnapshotManager {
     }
 
     public synchronized Change write(Path root, String path, String content) throws IOException {
-        if (content == null || content.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_BYTES) {
+        if (content == null) throw new ValidationException("Missing content");
+        String id = replace(root, path, content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return new Change(path, id, content.substring(0, Math.min(500, content.length())));
+    }
+
+    private String replace(Path root, String path, byte[] content) throws IOException {
+        if (content.length > MAX_BYTES) {
             throw new ValidationException("Missing content or file exceeds 1 MiB");
         }
         Path file = resolve(root, path);
@@ -40,22 +57,52 @@ public final class FileSnapshotManager {
         String id = null;
         if (Files.exists(file)) {
             if (!Files.isRegularFile(file) || Files.size(file) > MAX_BYTES) throw new ValidationException("Unsafe file");
-            id = Instant.now().toEpochMilli() + "-" + Ids.next() + ".bak";
-            Files.copy(file, resolve(snapshots, id));
+            var now = Instant.now();
+            id = now.toEpochMilli() + "-" + Ids.next() + ".bak";
+            Path backup = resolve(snapshots, id);
+            Files.copy(file, backup);
+            try {
+                history.save(root, new Snapshot(id, relative(root, file), now, Files.size(backup)));
+            } catch (IOException | RuntimeException e) {
+                Files.deleteIfExists(backup);
+                throw e;
+            }
         }
         var tmp = Files.createTempFile(file.getParent(), ".a1ex-", ".tmp");
         try {
-            Files.writeString(tmp, content);
+            Files.write(tmp, content);
             Files.move(tmp, resolve(root, path), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } finally {
             Files.deleteIfExists(tmp);
         }
-        return new Change(path, id, content.substring(0, Math.min(500, content.length())));
+        return id;
     }
 
-    public Change restore(Path root, String path, String snapshotId) throws IOException {
-        if (!snapshotId.matches("[0-9]+-[A-Za-z0-9_-]+\\.bak")) throw new ValidationException("Invalid snapshot");
-        return write(root, path, read(snapshots, snapshotId));
+    private static String relative(Path root, Path file) {
+        return root.relativize(file).toString().replace('\\', '/');
+    }
+
+    public List<Snapshot> list(Path root, String path) {
+        Path target = resolve(root, path == null ? "" : path);
+        return history.list(root, target.equals(root) ? null : relative(root, target));
+    }
+
+    public synchronized Restoration restore(Path root, String snapshotId) throws IOException {
+        if (snapshotId == null || !snapshotId.matches("[0-9]+-[A-Za-z0-9_-]+\\.bak")) {
+            throw new ValidationException("Invalid snapshot");
+        }
+        var snapshot = history.find(root, snapshotId)
+                .orElseThrow(() -> new ResourceNotFoundException("Snapshot not found"));
+        resolve(root, snapshot.path());
+        Path backup = resolve(snapshots, snapshot.id());
+        if (!Files.isRegularFile(backup, LinkOption.NOFOLLOW_LINKS)) {
+            throw new ResourceNotFoundException("Snapshot file missing");
+        }
+        try (var input = Files.newInputStream(backup, LinkOption.NOFOLLOW_LINKS)) {
+            byte[] bytes = input.readNBytes(MAX_BYTES + 1);
+            if (bytes.length != snapshot.sizeBytes()) throw new ValidationException("Damaged snapshot");
+            return new Restoration(snapshot.path(), snapshot.id(), replace(root, snapshot.path(), bytes));
+        }
     }
 
     public synchronized Change patch(Path root, String path, String old, String replacement, int start, int end)

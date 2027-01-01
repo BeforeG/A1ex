@@ -5,6 +5,7 @@ import java.time.Instant;
 public record ToolApprovalRequest(
         String id,
         String runId,
+        String conversationId,
         String callId,
         String toolName,
         String summary,

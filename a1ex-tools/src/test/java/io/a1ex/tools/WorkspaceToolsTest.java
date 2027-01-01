@@ -3,7 +3,7 @@ package io.a1ex.tools;
 import io.a1ex.common.error.*;
 import io.a1ex.common.model.*;
 import io.a1ex.storage.*;
-import io.a1ex.storage.repo.ToolSettingsRepository;
+import io.a1ex.storage.repo.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.*;
@@ -21,12 +21,13 @@ class WorkspaceToolsTest {
     @BeforeEach void setup() throws Exception {
         root = Files.createDirectory(temp.resolve("workspace")).toRealPath();
         var paths = new DataDirectoryLayout(temp.resolve("data"));
-        files = new FileSnapshotManager(paths);
         db = new SqliteDatabase(paths);
         new SchemaMigrator(db).migrate();
+        files = new FileSnapshotManager(paths, new FileSnapshotRepository(db));
         tools = new ToolRegistry(new ToolSettingsRepository(db));
         BuiltinTools.register(tools, files);
         context = new ToolContext("c", "r", new Workspace("w", "test", root.toString(), null, ApprovalPolicy.ASK_BEFORE_RUN, null));
+        new WorkspaceRepository(db).save(context.workspace());
     }
 
     @AfterEach void close() { db.close(); }
@@ -47,10 +48,26 @@ class WorkspaceToolsTest {
         var change = files.patch(root, "sub/f", null, "new", 2, 2);
         assertThat(change.preview()).contains("- b", "+ new");
         assertThat(files.read(root, "sub/f")).isEqualTo("a\r\nnew\r\nc");
-        files.restore(root, "sub/f", change.snapshotId());
+        var original = files.list(root, "./sub/f").getFirst();
+        assertThat(original.id()).isEqualTo(change.snapshotId());
+        assertThat(original.sizeBytes()).isEqualTo(7);
+        var result = files.restore(root, original.id());
+        assertThat(files.list(root, null)).extracting(s -> s.id())
+                .containsExactly(result.backupSnapshotId(), original.id());
         assertThat(files.read(root, "sub/f")).isEqualTo("a\r\nb\r\nc");
         files.patch(root, "sub/f", "b", "a", 0, 0);
         assertThatThrownBy(() -> files.patch(root, "sub/f", "a", "x", 0, 0)).isInstanceOf(ValidationException.class);
+    }
+
+    @Test void refusesTraversalForeignAndDamagedSnapshots() throws Exception {
+        files.write(root, "file", "first");
+        var id = files.write(root, "file", "second").snapshotId();
+        assertThatThrownBy(() -> files.list(root, "..\\outside")).isInstanceOf(SecurityViolationException.class);
+        assertThatThrownBy(() -> files.restore(root, "../" + id)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> files.restore(temp, id)).isInstanceOf(ResourceNotFoundException.class);
+        Files.writeString(temp.resolve("data/snapshots").resolve(id), "shorter?");
+        assertThatThrownBy(() -> files.restore(root, id)).isInstanceOf(ValidationException.class);
+        assertThat(root.resolve("file")).hasContent("second");
     }
 
     @Test void builtinRegistryExportsSpecsAndSearchSkipsBuildFolders() throws Exception {

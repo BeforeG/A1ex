@@ -12,6 +12,8 @@ import {
   Cpu,
   FolderCode,
   ListChecks,
+  Pencil,
+  Settings,
   ShieldAlert,
   Sparkles,
   Square,
@@ -50,6 +52,7 @@ interface ChatViewProps {
   onReloadConversation: (id: string) => Promise<void>;
   onEnsureConversation: (firstPrompt: string) => Promise<ConversationDetail | null>;
   onPatchConversation: (patch: Record<string, unknown>) => Promise<void>;
+  onOpenSettings: () => void;
   onRefreshApprovals: () => Promise<void>;
   onToast: (msg: string, tone?: 'info' | 'success' | 'error') => void;
 }
@@ -110,6 +113,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onReloadConversation,
   onEnsureConversation,
   onPatchConversation,
+  onOpenSettings,
   onRefreshApprovals,
   onToast,
 }) => {
@@ -120,6 +124,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [compacting, setCompacting] = useState(false);
   const [live, setLive] = useState<LiveTurnState | null>(null);
   const [expandedThinking, setExpandedThinking] = useState<Record<string, boolean>>({});
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState('');
+  const [ragPickerOpen, setRagPickerOpen] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -137,6 +144,25 @@ export const ChatView: React.FC<ChatViewProps> = ({
     () => personas.find((p) => p.id === detail?.personaId) ?? personas.find((p) => p.isDefault),
     [personas, detail?.personaId],
   );
+
+  const hasConfiguredCloudOrLocal = useMemo(
+    () => providers.some((p) => p.enabled && (p.hasApiKey || p.authMode === 'LOCAL_NONE')),
+    [providers],
+  );
+
+  const submitRename = async () => {
+    setEditingTitle(false);
+    const trimmed = titleDraft.trim();
+    if (!detail || !trimmed || trimmed === detail.title) return;
+    await onPatchConversation({ title: trimmed });
+  };
+
+  const toggleRagCollection = async (colId: string) => {
+    if (!detail) return;
+    const current = detail.ragCollectionIds ?? [];
+    const next = current.includes(colId) ? current.filter((x) => x !== colId) : [...current, colId];
+    await onPatchConversation({ ragCollectionIds: next });
+  };
 
   const handleCompact = async () => {
     if (!detail || compacting) return;
@@ -420,6 +446,37 @@ export const ChatView: React.FC<ChatViewProps> = ({
       {/* Top context & model control bar */}
       <header className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-5 py-3 border-b border-[var(--border-soft)] bg-[var(--bg-canvas)]/90 backdrop-blur-xs">
         <div className="flex flex-wrap items-center gap-2">
+          {/* Editable conversation title */}
+          {detail && (
+            editingTitle ? (
+              <input
+                autoFocus
+                value={titleDraft}
+                onChange={(e) => setTitleDraft(e.target.value)}
+                onBlur={() => void submitRename()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void submitRename();
+                  if (e.key === 'Escape') setEditingTitle(false);
+                }}
+                className="rounded-full px-3 py-1 text-xs font-medium bg-[var(--bg-surface)] border border-[var(--accent)] text-[var(--ink-primary)] focus:outline-none w-44"
+              />
+            ) : (
+              <button
+                type="button"
+                disabled={streaming}
+                onClick={() => {
+                  setTitleDraft(detail.title || '');
+                  setEditingTitle(true);
+                }}
+                title="点击重命名当前会话"
+                className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-surface)] border border-transparent hover:border-[var(--border-soft)] transition-colors cursor-pointer max-w-[180px]"
+              >
+                <span className="truncate">{detail.title || '新对话'}</span>
+                <Pencil className="w-3 h-3 text-[var(--ink-muted)] shrink-0" />
+              </button>
+            )
+          )}
+
           {/* Provider selector */}
           <div className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs bg-[var(--bg-surface)] border border-[var(--border-soft)]">
             <Cpu className="w-3.5 h-3.5 text-[var(--accent)]" />
@@ -501,6 +558,23 @@ export const ChatView: React.FC<ChatViewProps> = ({
           />
         )}
       </header>
+
+      {/* First-run onboarding guide when no API key is set */}
+      {!hasConfiguredCloudOrLocal && (
+        <div className="mx-5 mt-3 rounded-2xl border border-[var(--accent-ring)] bg-[var(--accent-soft)]/70 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs text-[var(--ink-primary)]">
+            <strong>首次使用引导：</strong>
+            当前尚未配置云端 API Key（或本地 Ollama 模型），点击右侧前往填入 DeepSeek / Kimi / OpenAI 密钥，或一键探测本机 Ollama。
+          </div>
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] cursor-pointer"
+          >
+            <Settings className="w-3.5 h-3.5" /> 立即配置模型
+          </button>
+        </div>
+      )}
 
       {/* Pending approval banner (if outside active stream) */}
       {pendingApprovals.length > 0 && !live?.approvals.some((a) => !a.resolved) && (
@@ -761,18 +835,81 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 工具调用
               </button>
 
-              <button
-                type="button"
-                onClick={() => setEnableRag((v) => !v)}
-                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
-                  enableRag
-                    ? 'bg-[var(--sage-soft)] text-[var(--sage)]'
-                    : 'bg-[var(--bg-canvas)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-                }`}
-              >
-                <BookOpen className="w-3.5 h-3.5" />
-                知识库 RAG {ragCollections.length > 0 ? `(${ragCollections.length})` : ''}
-              </button>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (ragCollections.length > 0 && detail) {
+                      setRagPickerOpen((v) => !v);
+                    } else {
+                      setEnableRag((v) => !v);
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                    enableRag
+                      ? 'bg-[var(--sage-soft)] text-[var(--sage)]'
+                      : 'bg-[var(--bg-canvas)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  <BookOpen className="w-3.5 h-3.5" />
+                  知识库 RAG{' '}
+                  {detail && detail.ragCollectionIds.length > 0
+                    ? `(${detail.ragCollectionIds.length}/${ragCollections.length})`
+                    : ragCollections.length > 0
+                      ? `(全部 ${ragCollections.length})`
+                      : ''}
+                </button>
+                {ragPickerOpen && detail && (
+                  <div className="absolute bottom-10 left-0 z-30 w-64 rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-xl p-3 space-y-2 animate-fade-up">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--ink-primary)]">
+                      <span>绑定本会话知识库</span>
+                      <label className="inline-flex items-center gap-1 font-normal text-[var(--ink-secondary)] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={enableRag}
+                          onChange={(e) => setEnableRag(e.target.checked)}
+                          className="accent-[var(--sage)]"
+                        />
+                        启用
+                      </label>
+                    </div>
+                    <div className="max-h-40 overflow-y-auto space-y-1">
+                      {ragCollections.map((col) => {
+                        const checked = detail.ragCollectionIds.includes(col.id);
+                        return (
+                          <label
+                            key={col.id}
+                            className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg hover:bg-[var(--bg-surface-hover)] text-xs cursor-pointer"
+                          >
+                            <span className="flex items-center gap-2 min-w-0">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => void toggleRagCollection(col.id)}
+                                className="accent-[var(--sage)]"
+                              />
+                              <span className="truncate text-[var(--ink-primary)]">{col.name}</span>
+                            </span>
+                            <span className="text-[10px] font-mono-code text-[var(--ink-muted)] shrink-0">
+                              {col.documentCount ?? 0}篇
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                    <div className="flex justify-between items-center pt-1 border-t border-[var(--border-soft)] text-[10.5px] text-[var(--ink-muted)]">
+                      <span>不勾选则默认检索全部集合</span>
+                      <button
+                        type="button"
+                        onClick={() => setRagPickerOpen(false)}
+                        className="text-[var(--accent)] font-medium cursor-pointer"
+                      >
+                        完成
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
 
               <button
                 type="button"

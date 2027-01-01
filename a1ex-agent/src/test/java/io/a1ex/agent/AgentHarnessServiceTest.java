@@ -46,7 +46,7 @@ class AgentHarnessServiceTest {
                 0, 0, false, Instant.EPOCH, Instant.EPOCH));
         messages = new MessageRepository(db);
         tools = new ToolRegistry(new ToolSettingsRepository(db));
-        BuiltinTools.register(tools, new FileSnapshotManager(paths));
+        BuiltinTools.register(tools, new FileSnapshotManager(paths, new FileSnapshotRepository(db)));
         gate = new ApprovalGate(new ToolApprovalRepository(db), Duration.ofSeconds(5));
     }
 
@@ -85,6 +85,7 @@ class AgentHarnessServiceTest {
         }, true);
         var approval = pending.poll(4, TimeUnit.SECONDS);
         assertThat(approval).isNotNull();
+        assertThat(new ToolApprovalRepository(db).pending().getFirst().conversationId()).isEqualTo("c");
         assertThat(root.resolve("demo.txt")).doesNotExist();
         assertThat(gate.resolve(approval.approvalId(), new ApprovalGate.ApprovalDecision(true, false, ""))).isTrue();
         assertThat(done.await(3, TimeUnit.SECONDS)).isTrue();
@@ -95,8 +96,10 @@ class AgentHarnessServiceTest {
         var answer = messages.list().getLast();
         assertThat(answer.thinking()).isEqualTo("check");
         assertThat(answer.toolCalls().getFirst().success()).isTrue();
-        assertThat(answer.promptTokens()).isEqualTo(24);
-        assertThat(new UsageStatRepository(db).list().getFirst().completionTokens()).isEqualTo(5);
+        assertThat(answer.promptTokens()).isEqualTo(25);
+        var usage = new UsageStatRepository(db).list().getFirst();
+        assertThat(usage.completionTokens()).isEqualTo(6);
+        assertThat(usage.estimatedCostUsd()).isEqualByComparingTo("0.00000952");
         assertThat(new AuditLogRepository(db).list()).hasSize(2);
     }
 

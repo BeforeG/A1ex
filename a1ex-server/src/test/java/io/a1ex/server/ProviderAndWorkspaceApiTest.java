@@ -22,7 +22,7 @@ import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest
+@SpringBootTest(properties = "a1ex.rag.embedding=hashed")
 @AutoConfigureMockMvc
 @DirtiesContext
 class ProviderAndWorkspaceApiTest {
@@ -42,6 +42,8 @@ class ProviderAndWorkspaceApiTest {
         mvc.perform(get("/api/v1/providers/models")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[*].modelId", hasItems("deepseek-chat", "qwen3:8b",
                         "kimi-k2-0905-preview", "gpt-4.1")))
+                .andExpect(jsonPath("$.items[0].displayName").isString())
+                .andExpect(jsonPath("$.items[?(@.modelId == 'gpt-4o')].supportsVision", contains(true)))
                 .andExpect(jsonPath("$.items[0].compactionRatio").value(.72));
         mvc.perform(get("/api/v1/providers")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[*].id", hasItems("deepseek", "ollama", "kimi", "openai")));

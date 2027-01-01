@@ -19,7 +19,7 @@ spring:
       write-dates-as-timestamps: false
 a1ex:
   rag:
-    embedding: hashed
+    embedding: bge
   scheduler:
     interval: 15s
   data-dir: ${user.home}/.a1ex

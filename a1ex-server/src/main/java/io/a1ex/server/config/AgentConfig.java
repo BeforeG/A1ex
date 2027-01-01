@@ -14,7 +14,9 @@ import java.time.Duration;
 public class AgentConfig {
     @Bean ModelProfileRegistry profiles() { return new ModelProfileRegistry(); }
     @Bean ToolPolicyEngine toolPolicyEngine() { return new ToolPolicyEngine(); }
-    @Bean FileSnapshotManager fileSnapshotManager(DataDirectoryLayout paths) { return new FileSnapshotManager(paths); }
+    @Bean FileSnapshotManager fileSnapshotManager(DataDirectoryLayout paths, SqliteDatabase db) {
+        return new FileSnapshotManager(paths, new FileSnapshotRepository(db));
+    }
 
     @Bean @ConditionalOnMissingBean
     LlmClient llmClient(ProviderCredentials credentials) { return new LangChain4jLlmClient(credentials); }

@@ -87,7 +87,7 @@ class CoreRepositoriesTest extends DatabaseTest {
     void approvalCanOnlyBeResolvedOnceAndAuditIsRedactedAtRest() {
         var approvals = new ToolApprovalRepository(db);
         var audit = new AuditLogRepository(db);
-        var request = new ToolApprovalRequest("a", "run", "t", "send", "email", "{}",
+        var request = new ToolApprovalRequest("a", "run", "c", "t", "send", "email", "{}",
                 ToolRiskLevel.EXTERNAL, ApprovalStatus.PENDING, null, NOW, null);
         approvals.save(request);
         assertThat(approvals.pending()).containsExactly(request);

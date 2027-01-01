@@ -8,6 +8,7 @@ import type {
   ConversationDetail,
   EmailConfigView,
   EmailDraft,
+  FileSnapshotItem,
   FileTreeNode,
   IdentityFiles,
   ItemsResponse,
@@ -105,6 +106,15 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ path, content }),
     }),
+  listWorkspaceSnapshots: (id: string, path?: string) =>
+    request<ItemsResponse<FileSnapshotItem>>(
+      `/workspaces/${encodeURIComponent(id)}/snapshots${path ? `?path=${encodeURIComponent(path)}` : ''}`,
+    ),
+  restoreWorkspaceSnapshot: (id: string, snapshotId: string) =>
+    request<{ path: string; restoredFrom: string; backupSnapshotId?: string }>(
+      `/workspaces/${encodeURIComponent(id)}/snapshots/${encodeURIComponent(snapshotId)}/restore`,
+      { method: 'POST' },
+    ),
 
   // Conversations & Streaming
   listConversations: (workspaceId?: string) =>
@@ -336,6 +346,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  fetchPriceQuote: (watchId: string, body: { url: string; sourceName?: string }) =>
+    request<{ snapshot: PriceSnapshot; extractedFrom?: string }>(
+      `/life/prices/${encodeURIComponent(watchId)}/fetch`,
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
   deletePriceWatch: (id: string) => request<void>(`/life/prices/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   getEmailConfig: () => request<EmailConfigView>('/life/email/config'),

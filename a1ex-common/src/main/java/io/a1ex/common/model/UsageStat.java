@@ -10,4 +10,6 @@ public record UsageStat(
         long promptTokens,
         long completionTokens,
         BigDecimal estimatedCost) {
+    @com.fasterxml.jackson.annotation.JsonProperty
+    public BigDecimal estimatedCostUsd() { return estimatedCost; }
 }

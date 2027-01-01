@@ -15,7 +15,6 @@ import io.a1ex.storage.SqliteDatabase;
 import io.a1ex.storage.repo.*;
 import io.a1ex.tools.*;
 
-import java.math.BigDecimal;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -201,7 +200,10 @@ public final class AgentHarnessService implements AutoCloseable {
                 var request = new LlmClient.Request(ctx.provider(), ctx.profile(), List.of(
                         SystemMessage.from("Return only a JSON array of up to 6 brief step titles in the user's language."),
                         UserMessage.from(turn.content())), List.of());
-                var array = JsonCodec.read(client.complete(request), JsonNode.class);
+                var reply = client.stream(request, ignored -> {}, ignored -> {});
+                input += reply.promptTokens();
+                output += reply.completionTokens();
+                var array = JsonCodec.read(reply.message().text(), JsonNode.class);
                 var result = new ArrayList<Step>();
                 for (var node : array) {
                     String title = node.isTextual() ? node.asText() : node.path("title").asText();
@@ -225,7 +227,7 @@ public final class AgentHarnessService implements AutoCloseable {
             var action = policy.decide(context, view, args);
             boolean allowed = action == ToolPolicyEngine.Action.ALLOW;
             if (action == ToolPolicyEngine.Action.ASK) {
-                var decision = gate.await(id, call.id(), view, safe, send::accept);
+                var decision = gate.await(id, c.id(), call.id(), view, safe, send::accept);
                 allowed = decision.approved();
                 if (allowed && decision.rememberForSession()) policy.remember(context, view, args);
             }
@@ -266,7 +268,8 @@ public final class AgentHarnessService implements AutoCloseable {
             db.transaction(() -> {
                 messages.save(assistant);
                 chats.touch(c.id(), ctx.estimatedTokens() + TokenEstimator.estimate(assistant.content()), assistant.createdAt());
-                usage.add(new UsageStat(ctx.provider().id(), ctx.profile().modelId(), LocalDate.now(), input, output, BigDecimal.ZERO));
+                usage.add(new UsageStat(ctx.provider().id(), ctx.profile().modelId(), LocalDate.now(), input, output,
+                        ModelPricing.estimate(ctx.provider().providerType(), ctx.profile().modelId(), input, output)));
                 audit.save(new AuditLogEntry(Ids.next(), "agent.turn", c.id(), id, true, Instant.now()));
                 return null;
             });

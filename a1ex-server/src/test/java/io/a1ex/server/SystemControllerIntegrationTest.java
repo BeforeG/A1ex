@@ -22,7 +22,7 @@ import static org.hamcrest.Matchers.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest
+@SpringBootTest(properties = "a1ex.rag.embedding=hashed")
 @AutoConfigureMockMvc
 @DirtiesContext
 class SystemControllerIntegrationTest {
@@ -44,6 +44,7 @@ class SystemControllerIntegrationTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("UP"))
                 .andExpect(jsonPath("$.version").value("1.0.0")).andExpect(jsonPath("$.javaVersion").isString())
                 .andExpect(jsonPath("$.dataDir").value(root.toRealPath().toString()))
+                .andExpect(jsonPath("$.embeddingEngine").value("hashed"))
                 .andExpect(jsonPath("$.dbStatus").value("OK"))
                 .andExpect(jsonPath("$.activeProvider").value("deepseek"))
                 .andExpect(jsonPath("$.uptimeSeconds").isNumber());
@@ -57,11 +58,16 @@ class SystemControllerIntegrationTest {
         usage.add(delta);
         mvc.perform(get("/api/v1/system/usage")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.items[0].promptTokens").value(10))
+                .andExpect(jsonPath("$.items[0].estimatedCostUsd").value(2))
                 .andExpect(jsonPath("$.items[0].estimatedCost").value(2));
         audit.save(new AuditLogEntry("old", "a", "r", "old", true, Instant.EPOCH));
         audit.save(new AuditLogEntry("new", "a", "r", "Bearer private-token", true, Instant.EPOCH.plusSeconds(1)));
         mvc.perform(get("/api/v1/system/audit?limit=1")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.items[0].id").value("new"))
+                .andExpect(jsonPath("$.items[0].category").value("tool"))
+                .andExpect(jsonPath("$.items[0].target").value("r"))
+                .andExpect(jsonPath("$.items[0].detailJson").isString())
+                .andExpect(jsonPath("$.items[0].outcome").value("SUCCESS"))
                 .andExpect(content().string(not(containsString("private-token"))));
     }
 

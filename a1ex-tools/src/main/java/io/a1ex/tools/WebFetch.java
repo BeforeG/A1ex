@@ -8,6 +8,7 @@ import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuil
 import org.apache.hc.client5.http.SystemDefaultDnsResolver;
 import org.apache.hc.core5.util.Timeout;
 import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
 import java.net.*;
 import java.io.*;
 import java.util.Locale;
@@ -37,6 +38,12 @@ public final class WebFetch {
     }
 
     public static String fetch(String url) throws IOException {
+        var doc = document(url);
+        doc.select("script, style, noscript, iframe, nav").remove();
+        return doc.text();
+    }
+
+    public static Document document(String url) throws IOException {
         var uri = URI.create(url);
         if (uri.getHost() == null || uri.getUserInfo() != null ||
                 !("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))) {
@@ -59,9 +66,7 @@ public final class WebFetch {
                 if (type != null && !type.toLowerCase(Locale.ROOT).startsWith("text/")) throw new IOException("Not text");
                 var data = response.getEntity().getContent().readNBytes(1048577);
                 if (data.length > 1048576) throw new IOException("Page too large");
-                var doc = Jsoup.parse(new ByteArrayInputStream(data), null, url);
-                doc.select("script, style, noscript, iframe, nav").remove();
-                return doc.text();
+                return Jsoup.parse(new ByteArrayInputStream(data), null, url);
             });
         }
     }

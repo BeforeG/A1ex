@@ -1,8 +1,11 @@
 import React, { useEffect, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import {
   BadgeCheck,
   Brain,
   FileText,
+  Pencil,
   Pin,
   Plus,
   RefreshCw,
@@ -11,6 +14,7 @@ import {
   Sparkles,
   Trash2,
   UserCheck,
+  X,
 } from 'lucide-react';
 import type {
   IdentityFiles,
@@ -69,6 +73,61 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
   const [identityKind, setIdentityKind] = useState<'soul' | 'agent' | 'user'>('soul');
   const [identityDraft, setIdentityDraft] = useState('');
   const [selectedWsId, setSelectedWsId] = useState('');
+
+  // Custom persona modal state
+  const [personaModalOpen, setPersonaModalOpen] = useState(false);
+  const [editingPersonaId, setEditingPersonaId] = useState<string | null>(null);
+  const [pName, setPName] = useState('');
+  const [pTagline, setPTagline] = useState('');
+  const [pTemp, setPTemp] = useState(0.7);
+  const [pSoul, setPSoul] = useState('');
+  const [pAgent, setPAgent] = useState('');
+
+  const openNewPersona = () => {
+    setEditingPersonaId(null);
+    setPName('');
+    setPTagline('');
+    setPTemp(0.7);
+    setPSoul('# SOUL.md\n你是一位细腻、克制、擅长深度思考的个人搭档。');
+    setPAgent('# AGENT.md\n先理解目标，优先查阅工作区与知识库再给结论。');
+    setPersonaModalOpen(true);
+  };
+
+  const openEditPersona = (p: Persona) => {
+    setEditingPersonaId(p.id);
+    setPName(p.name);
+    setPTagline(p.tagline);
+    setPTemp(p.temperature);
+    setPSoul(p.soulMarkdown);
+    setPAgent(p.agentMarkdown);
+    setPersonaModalOpen(true);
+  };
+
+  const handleSavePersona = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pName.trim()) return;
+    const payload = {
+      name: pName.trim(),
+      tagline: pTagline.trim() || '自定义个人智能体人格',
+      avatarKey: 'warm',
+      temperature: Number(pTemp),
+      soulMarkdown: pSoul,
+      agentMarkdown: pAgent,
+    };
+    try {
+      if (editingPersonaId) {
+        await api.updatePersona(editingPersonaId, payload);
+        onToast(`人格「${payload.name}」已更新`, 'success');
+      } else {
+        await api.createPersona(payload);
+        onToast(`自定义人格「${payload.name}」已创建`, 'success');
+      }
+      setPersonaModalOpen(false);
+      await onRefreshPersonas();
+    } catch (err) {
+      onToast((err as Error).message, 'error');
+    }
+  };
 
   const loadProfile = async () => {
     try {
@@ -227,10 +286,12 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
                   <Sparkles className="w-3.5 h-3.5" />
                   A1ex 对你的动态理解（实时同步至 USER.md）
                 </div>
-                <p className="text-sm leading-relaxed text-[var(--ink-secondary)] whitespace-pre-wrap">
-                  {profile?.summaryMarkdown ||
-                    '随着你与 A1ex 日常交流、管理计划与工作区，系统会自动归纳你的行为习惯、偏好和近期重心。你也可以在下方主动补充。'}
-                </p>
+                <div className="a1ex-prose text-sm text-[var(--ink-secondary)]">
+                  <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                    {profile?.summaryMarkdown ||
+                      '随着你与 A1ex 日常交流、管理计划与工作区，系统会自动归纳你的行为习惯、偏好和近期重心。你也可以在下方主动补充。'}
+                  </ReactMarkdown>
+                </div>
                 {profile?.metrics && (
                   <div className="pt-2 flex flex-wrap gap-4 text-xs text-[var(--ink-muted)] font-mono-code">
                     <span>长期记忆：{profile.metrics.totalMemories} 条</span>
@@ -471,19 +532,56 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
           <div className="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-5">
             {/* Curated Personas */}
             <div className="lg:col-span-4 space-y-3">
-              <div className="text-xs font-semibold text-[var(--ink-primary)]">内置与自定义人格 ({personas.length})</div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-[var(--ink-primary)]">内置与自定义人格 ({personas.length})</span>
+                <button
+                  type="button"
+                  onClick={openNewPersona}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-[var(--accent-soft)] text-[var(--accent)] hover:opacity-85 cursor-pointer"
+                >
+                  <Plus className="w-3 h-3" /> 新建人格
+                </button>
+              </div>
               {personas.map((p) => (
                 <div
                   key={p.id}
                   className="rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-surface)] p-4 space-y-2"
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="font-medium text-sm text-[var(--ink-primary)]">{p.name}</span>
-                    {p.isDefault && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] bg-[var(--accent-soft)] text-[var(--accent)]">
-                        默认
-                      </span>
-                    )}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-sm text-[var(--ink-primary)] truncate">{p.name}</span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {p.isDefault && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] bg-[var(--accent-soft)] text-[var(--accent)]">
+                          默认
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => openEditPersona(p)}
+                        title="编辑人格设定"
+                        className="p-1 text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      {!p.isDefault && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await api.deletePersona(p.id);
+                              await onRefreshPersonas();
+                              onToast(`已删除人格「${p.name}」`, 'info');
+                            } catch (err) {
+                              onToast((err as Error).message, 'error');
+                            }
+                          }}
+                          title="删除人格"
+                          className="p-1 text-[var(--ink-muted)] hover:text-[var(--crimson)] cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <p className="text-xs text-[var(--ink-muted)]">{p.tagline}</p>
                   <div className="flex items-center justify-between pt-1">
@@ -560,6 +658,83 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* Create / Edit Persona Modal */}
+      {personaModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={(e) => void handleSavePersona(e)}
+            className="w-full max-w-xl rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-5 shadow-2xl space-y-3 animate-fade-up"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-serif-editorial text-lg font-medium text-[var(--ink-primary)]">
+                {editingPersonaId ? '编辑人格设定' : '新建自定义人格'}
+              </h3>
+              <button type="button" onClick={() => setPersonaModalOpen(false)} className="text-[var(--ink-muted)] cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+              <input
+                required
+                value={pName}
+                onChange={(e) => setPName(e.target.value)}
+                placeholder="人格名称（如：温柔英语陪练）"
+                className="sm:col-span-2 rounded-xl px-3 py-2 border border-[var(--border-soft)] bg-[var(--bg-canvas)]"
+              />
+              <input
+                type="number"
+                step="0.1"
+                min="0"
+                max="1.5"
+                value={pTemp}
+                onChange={(e) => setPTemp(Number(e.target.value))}
+                placeholder="温度 0.7"
+                className="rounded-xl px-3 py-2 font-mono-code border border-[var(--border-soft)] bg-[var(--bg-canvas)]"
+              />
+            </div>
+            <input
+              value={pTagline}
+              onChange={(e) => setPTagline(e.target.value)}
+              placeholder="一句话简介（如：耐心纠错、自然对话、每天整理高频表达）"
+              className="w-full rounded-xl px-3 py-2 text-xs border border-[var(--border-soft)] bg-[var(--bg-canvas)]"
+            />
+            <div className="space-y-1">
+              <label className="text-[11px] font-mono-code text-[var(--ink-muted)]">SOUL.md（性格、语气与价值观）</label>
+              <textarea
+                rows={4}
+                value={pSoul}
+                onChange={(e) => setPSoul(e.target.value)}
+                className="w-full rounded-xl p-3 text-xs font-mono-code border border-[var(--border-soft)] bg-[var(--bg-canvas)]"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-[11px] font-mono-code text-[var(--ink-muted)]">AGENT.md（行动准则与工具偏好）</label>
+              <textarea
+                rows={3}
+                value={pAgent}
+                onChange={(e) => setPAgent(e.target.value)}
+                className="w-full rounded-xl p-3 text-xs font-mono-code border border-[var(--border-soft)] bg-[var(--bg-canvas)]"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPersonaModalOpen(false)}
+                className="px-4 py-1.5 rounded-full text-xs text-[var(--ink-secondary)] cursor-pointer"
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-1.5 rounded-full text-xs font-medium bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] cursor-pointer"
+              >
+                保存人格
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 };

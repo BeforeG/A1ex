@@ -40,7 +40,7 @@ public final class AdaptiveContextManager {
 
     public record Context(ProviderConfig provider, ModelProfile profile,
                           List<dev.langchain4j.data.message.ChatMessage> prompt, int estimatedTokens) {}
-    public record Compaction(boolean compacted, int beforeTokens, int afterTokens, String summaryText) {
+    public record Compaction(boolean compacted, int beforeTokens, int afterTokens, int compactedMessages, String summaryText) {
         @com.fasterxml.jackson.annotation.JsonProperty
         public int savedTokens() { return Math.max(0, beforeTokens - afterTokens); }
     }
@@ -140,7 +140,7 @@ public final class AdaptiveContextManager {
         int count = rows.size() / 2;
         int tokens = before.estimatedTokens();
         if (count == 0 || (!force && tokens <= before.profile().softThreshold())) {
-            return new Compaction(false, tokens, tokens, c.summaryText());
+            return new Compaction(false, tokens, tokens, 0, Objects.toString(c.summaryText(), ""));
         }
         var old = rows.subList(0, count);
         String input = Objects.toString(c.summaryText(), "") + "\n" + old.stream()
@@ -164,7 +164,7 @@ public final class AdaptiveContextManager {
         if (!chats.advanceSummary(c, summary, old.getLast().id(), after.estimatedTokens())) {
             throw new A1exException(ErrorCode.CONFLICT, "Conversation changed during compaction");
         }
-        return new Compaction(true, tokens, after.estimatedTokens(), summary);
+        return new Compaction(true, tokens, after.estimatedTokens(), count, summary);
     }
 
     public static String trim(String s, int limit) {

@@ -5,12 +5,14 @@ import {
   FileCode2,
   Folder,
   FolderPlus,
+  History,
   RefreshCw,
+  RotateCcw,
   Save,
   Shield,
   Trash2,
 } from 'lucide-react';
-import type { ApprovalPolicy, FileTreeNode, Workspace } from '../types/api';
+import type { ApprovalPolicy, FileSnapshotItem, FileTreeNode, Workspace } from '../types/api';
 import { api } from '../lib/api';
 
 interface WorkspaceViewProps {
@@ -37,6 +39,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const [fileContent, setFileContent] = useState('');
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [snapshotsOpen, setSnapshotsOpen] = useState(false);
+  const [snapshots, setSnapshots] = useState<FileSnapshotItem[]>([]);
 
   const [newName, setNewName] = useState('');
   const [newPath, setNewPath] = useState('');
@@ -70,6 +74,15 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     }
   }, [selectedId]);
 
+  const loadSnapshots = async (wsId: string, path?: string) => {
+    try {
+      const res = await api.listWorkspaceSnapshots(wsId, path);
+      setSnapshots(res.items);
+    } catch {
+      setSnapshots([]);
+    }
+  };
+
   const handleOpenFile = async (path: string) => {
     if (!selectedId) return;
     try {
@@ -77,6 +90,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       setActiveFilePath(res.path);
       setFileContent(res.content);
       setDirty(false);
+      setSnapshotsOpen(false);
+      void loadSnapshots(selectedId, res.path);
     } catch (e) {
       onToast((e as Error).message, 'error');
     }
@@ -88,11 +103,27 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     try {
       await api.saveWorkspaceFile(selectedId, activeFilePath, fileContent);
       setDirty(false);
+      await loadSnapshots(selectedId, activeFilePath);
       onToast(`已保存 ${activeFilePath}（已自动生成回滚快照）`, 'success');
     } catch (e) {
       onToast((e as Error).message, 'error');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleRestoreSnapshot = async (snap: FileSnapshotItem) => {
+    if (!selectedId) return;
+    try {
+      await api.restoreWorkspaceSnapshot(selectedId, snap.id);
+      const res = await api.readWorkspaceFile(selectedId, snap.path);
+      setActiveFilePath(res.path);
+      setFileContent(res.content);
+      setDirty(false);
+      await loadSnapshots(selectedId, snap.path);
+      onToast(`已回滚至快照 ${new Date(snap.createdAt).toLocaleString('zh-CN')}（原内容已自动再备份）`, 'success');
+    } catch (e) {
+      onToast((e as Error).message, 'error');
     }
   };
 
@@ -348,17 +379,53 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
               {dirty && <span className="ml-2 text-[var(--accent)]">● 未保存</span>}
             </div>
             {activeFilePath && (
-              <button
-                type="button"
-                disabled={!dirty || saving}
-                onClick={() => void handleSaveFile()}
-                className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-medium bg-[var(--accent)] text-white disabled:opacity-40 cursor-pointer"
-              >
-                <Save className="w-3.5 h-3.5" />
-                {saving ? '保存中…' : '保存并备份快照'}
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !snapshotsOpen;
+                    setSnapshotsOpen(next);
+                    if (next && selectedId) void loadSnapshots(selectedId, activeFilePath);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs border border-[var(--border-strong)] bg-[var(--bg-canvas)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer"
+                >
+                  <History className="w-3.5 h-3.5" />
+                  历史快照 ({snapshots.length})
+                </button>
+                <button
+                  type="button"
+                  disabled={!dirty || saving}
+                  onClick={() => void handleSaveFile()}
+                  className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-medium bg-[var(--accent)] text-white disabled:opacity-40 cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  {saving ? '保存中…' : '保存并备份快照'}
+                </button>
+              </div>
             )}
           </div>
+          {snapshotsOpen && activeFilePath && (
+            <div className="px-4 py-2.5 border-b border-[var(--border-soft)] bg-[var(--bg-canvas)] max-h-36 overflow-y-auto space-y-1.5">
+              {snapshots.length === 0 ? (
+                <div className="text-xs text-[var(--ink-muted)]">该文件暂无历史回滚快照，编辑并保存后将自动生成。</div>
+              ) : (
+                snapshots.map((s) => (
+                  <div key={s.id} className="flex items-center justify-between text-xs">
+                    <span className="font-mono-code text-[var(--ink-secondary)]">
+                      {new Date(s.createdAt).toLocaleString('zh-CN')} · {s.sizeBytes} bytes
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleRestoreSnapshot(s)}
+                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] bg-[var(--accent-soft)] text-[var(--accent)] hover:opacity-85 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" /> 一键回滚
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
           {activeFilePath ? (
             <textarea
               value={fileContent}

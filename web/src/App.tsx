@@ -29,8 +29,27 @@ interface Toast {
   tone: 'info' | 'success' | 'error';
 }
 
+const VALID_SECTIONS: NavSection[] = ['chat', 'briefings', 'workspace', 'memory', 'rag', 'life', 'settings'];
+
+function readInitialSection(): NavSection {
+  if (typeof window === 'undefined') return 'chat';
+  const seg = window.location.pathname.replace(/^\/+/, '').split('/')[0] as NavSection;
+  return VALID_SECTIONS.includes(seg) ? seg : 'chat';
+}
+
 export const App: React.FC = () => {
-  const [section, setSection] = useState<NavSection>('chat');
+  const [section, setSectionState] = useState<NavSection>(readInitialSection);
+  const setSection = useCallback((next: NavSection) => {
+    setSectionState(next);
+    try {
+      const target = next === 'chat' ? '/' : `/${next}`;
+      if (window.location.pathname !== target) {
+        window.history.replaceState(null, '', target);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [dark, setDark] = useState<boolean>(() => {
     try {
@@ -303,6 +322,7 @@ export const App: React.FC = () => {
             }}
             onEnsureConversation={handleEnsureConversation}
             onPatchConversation={handlePatchConversation}
+            onOpenSettings={() => setSection('settings')}
             onRefreshApprovals={refreshApprovals}
             onToast={pushToast}
           />

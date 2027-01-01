@@ -16,7 +16,7 @@ import java.time.*;
 @Configuration(proxyBeanMethods = false)
 public class AssistantConfig {
     @Bean
-    EmbeddingProvider embeddingProvider(@Value("${a1ex.rag.embedding:hashed}") String engine) {
+    EmbeddingProvider embeddingProvider(@Value("${a1ex.rag.embedding:bge}") String engine) {
         return switch (engine) {
             case "bge" -> new BgeLocalEmbeddingProvider();
             case "hashed" -> new HashedLexicalVectorProvider();
@@ -48,6 +48,7 @@ public class AssistantConfig {
         return new MemoryAndPortraitHook(memories, profile);
     }
 
+    @Bean PriceExtractor priceExtractor() { return new PriceExtractor(WebFetch::document); }
     @Bean LifeSecretaryService life(SqliteDatabase db) { return new LifeSecretaryService(db); }
     @Bean NotificationBus notifications() { return new NotificationBus(); }
 

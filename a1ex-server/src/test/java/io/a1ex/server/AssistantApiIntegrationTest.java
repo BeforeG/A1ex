@@ -5,6 +5,9 @@ import dev.langchain4j.data.message.AiMessage;
 import io.a1ex.agent.NotificationBus;
 import io.a1ex.llm.LlmClient;
 import io.a1ex.tools.MailTransport;
+import io.a1ex.tools.PriceExtractor;
+import io.a1ex.tools.WebFetch;
+import org.jsoup.Jsoup;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,7 +30,7 @@ import static org.springframework.http.MediaType.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties = "a1ex.scheduler.interval=0s")
+@SpringBootTest(properties = {"a1ex.scheduler.interval=0s", "a1ex.rag.embedding=hashed"})
 @AutoConfigureMockMvc
 @DirtiesContext
 class AssistantApiIntegrationTest {
@@ -46,6 +49,14 @@ class AssistantApiIntegrationTest {
                 token.accept("answer");
                 return new LlmClient.Result(AiMessage.from("answer"), 5, 2);
             };
+        }
+
+        @Bean @Primary PriceExtractor offlinePrices() {
+            return new PriceExtractor(url -> switch (url) {
+                case "https://shop.example/item" -> Jsoup.parse("<meta property='og:price:amount' content='19.99'>");
+                case "https://shop.example/login" -> Jsoup.parse("<title>请登录</title>¥8");
+                default -> WebFetch.document(url);
+            });
         }
 
         @Bean @Primary MailTransport stubTransport() {
@@ -85,6 +96,7 @@ class AssistantApiIntegrationTest {
     @Test void memoryAndProfileCrudAndMarkdownSync() throws Exception {
         var memory = create("memories", Map.of("layer", "PROCEDURAL", "content", "格式要求", "importance", 4));
         assertThat(memory.has("embedding")).isFalse();
+        assertThat(memory.get("lastAccessedAt").isTextual()).isTrue();
         String route = "memories/" + memory.get("id").asText();
         call(put(API + route), Map.of("pinned", true), 200);
         assertThat(read("memories?layer=PROCEDURAL&q=格式").at("/items/0/pinned").asBoolean()).isTrue();
@@ -159,12 +171,35 @@ class AssistantApiIntegrationTest {
         path = "life/plans/" + plan.get("id").asText();
         var item = Map.of("title", "read", "id", plan.at("/items/0/id").asText(), "done", true);
         call(put(API + path), Map.of("items", List.of(item)), 200);
-        assertThat(read("life/plans").at("/items/0/progress").asInt()).isEqualTo(100);
+        assertThat(read("life/plans").at("/items/0/progress").asDouble()).isOne();
+        var half = call(put(API + path), Map.of("items", List.of(item, Map.of("title", "write"))), 200);
+        assertThat(half.get("progress").asDouble()).isEqualTo(.5);
+        assertThat(half.at("/items/1/sortOrder").asInt()).isOne();
         remove(path);
         var watch = create("life/prices", Map.of("productName", "book", "targetPrice", 25));
         path = "life/prices/" + watch.get("id").asText();
         create(path + "/snapshots", Map.of("sourceName", "local", "price", 22));
         assertThat(read("life/prices").at("/items/0/lowestPrice").asInt()).isEqualTo(22);
+        remove(path);
+    }
+
+    @Test void priceFetchPersistsOnlySuccessfulPublicQuotes() throws Exception {
+        var watch = create("life/prices", Map.of("productName", "test", "targetPrice", 25));
+        String path = "life/prices/" + watch.get("id").asText();
+        String route = API + path + "/fetch";
+        call(post(route), Map.of("url", "http://127.0.0.1/secret"), 403);
+        var error = call(post(route), Map.of("url", "https://shop.example/login"), 400);
+        assertThat(error.get("message").asText()).contains("手动录入");
+        String url = "https://shop.example/item";
+        var result = call(post(route), Map.of("url", url), 200);
+        assertThat(result.get("extractedFrom").asText()).isEqualTo("meta");
+        assertThat(result.at("/snapshot/sourceName").asText()).isEqualTo("shop.example");
+        assertThat(result.at("/snapshot/price").decimalValue()).isEqualByComparingTo("19.99");
+        var history = read("life/prices").at("/items/0/snapshots");
+        assertThat(history.size()).isOne();
+        assertThat(history.get(0)).isEqualTo(result.get("snapshot"));
+        var named = call(post(route), Map.of("url", url, "sourceName", "商店"), 200);
+        assertThat(named.at("/snapshot/sourceName").asText()).isEqualTo("商店");
         remove(path);
     }
 
