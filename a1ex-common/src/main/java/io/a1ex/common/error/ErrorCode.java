@@ -1,0 +1,6 @@
+package io.a1ex.common.error;
+
+public enum ErrorCode {
+    VALIDATION_ERROR, NOT_FOUND, SECURITY_VIOLATION, EXTERNAL_SERVICE_ERROR,
+    CONFLICT, STORAGE_ERROR, INTERNAL_ERROR
+}

@@ -1,0 +1,17 @@
+server:
+  address: 127.0.0.1
+  port: 18789
+  shutdown: graceful
+  servlet:
+    encoding:
+      charset: UTF-8
+      force-response: true
+spring:
+  threads:
+    virtual:
+      enabled: true
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+a1ex:
+  data-dir: ${user.home}/.a1ex
