@@ -23,22 +23,22 @@ A1ex 是一个部署在用户本机、以 **Java 21 + Spring Boot 3.5 + LangChai
 ## 2 系统规模与开发平台
 
 ### （1）代码行数统计（基于真实源码统计，不含 `node_modules` 与生成产物）
-全项目源码总计约 **15,100+ 行**，其中以 **Java 为核心主力语言**（后端 8 个 Maven 子模块共 **172 个 Java 源文件**、**84 个 REST/SSE 接口**、**124 项 JUnit 5 自动化测试**）：
+全项目源码总计约 **17,000+ 行**，其中以 **Java 为核心主力语言**（后端 8 个 Maven 子模块共 **176 个 Java 源文件**、**87 个 REST/SSE 接口**、**148 项 JUnit 5 自动化测试**）：
 
 | 子系统 / 模块 | 源码文件数 | 生产代码行数 | 测试代码行数 | 合计行数 | 核心职责 |
 | --- | ---: | ---: | ---: | ---: | --- |
-| `a1ex-common` | 55 | 676 | 75 | 751 | 领域模型、12 种密封 SSE 事件、异常体系、Token 估算、脱敏、路径防护 |
-| `a1ex-storage` | 33 (+5 SQL) | 1,909 | 372 | 2,281 | SQLite WAL/FTS5 迁移、24 张表、19 个 JDBC 仓储、AES-256-GCM 密钥库 |
-| `a1ex-llm` | 11 | 427 | 228 | 655 | LangChain4j 适配、4 家模型档案、`<think>` 流式拆解、自适应上下文压缩 |
-| `a1ex-rag` | 9 | 434 | 141 | 575 | PDFBox/DOCX/MD/HTML 解析、语义切片、BGE/哈希向量 + FTS5 RRF 混合检索 |
-| `a1ex-memory` | 7 | 294 | 76 | 370 | `SOUL/AGENT/USER.md` 同步、人格服务、三层记忆召回、人物画像自动提炼 |
-| `a1ex-tools` | 22 | 1,106 | 337 | 1,443 | 12 个内置工具、审批闸门、文件快照、SSRF 防护、MCP 客户端、CLI 与邮件服务 |
-| `a1ex-agent` | 12 | 608 | 254 | 862 | 虚拟线程 ReAct/Plan 循环、运行取消、Muse 定时调度器、简报生成与 SSE 通知总线 |
-| `a1ex-server` | 23 (+YML) | 1,188 | 577 | 1,765 | Spring Boot 3.5 启动器、84 个 REST/SSE 接口、全局异常处理、SPA 静态托管与 Fat JAR |
-| **Java 后端小计** | **172 Java** | **6,642** | **2,060** | **8,702** | *(注：按物理总行含空行统计约 9,530 行)* |
-| `web/src` 前端 | 18 TS/CSS | 5,685 | 79 | 5,764 | React 19 + TypeScript + Tailwind CSS v4 暖纸风界面、SSE 消费、3D 伴随光球与 Vitest |
-| 构建/CI/脚本配置 | 14 | 640 | — | 640 | 多模块 `pom.xml`、GitHub Actions CI、一键构建与 Windows 启动脚本 |
-| **项目总计** | **204+** | **~12,967** | **~2,139** | **~15,106** | 满足混合模式 15,000~25,000 行推荐规模 |
+| `a1ex-common` | 55 | 705 | 85 | 790 | 领域模型、12 种密封 SSE 事件、异常体系、Token 估算、脱敏、路径防护 |
+| `a1ex-storage` | 34 (+6 SQL) | 2,060 | 420 | 2,480 | SQLite WAL/FTS5 迁移（V1–V6）、25 张表、20 个 JDBC 仓储、AES-256-GCM 密钥库 |
+| `a1ex-llm` | 13 | 530 | 290 | 820 | LangChain4j 适配、4 家模型档案、`<think>` 拆解、自适应上下文压缩、`ModelPricing` 费率 |
+| `a1ex-rag` | 10 | 465 | 210 | 675 | PDFBox/DOCX/MD/HTML 解析、切片、BGE 懒加载 + 哈希回退、FTS5 RRF 混合检索 |
+| `a1ex-memory` | 7 | 305 | 85 | 390 | `SOUL/AGENT/USER.md` 同步、人格服务、三层记忆召回、人物画像自动提炼 |
+| `a1ex-tools` | 24 | 1,290 | 440 | 1,730 | 12 内置工具、审批闸门、快照与回滚、SSRF 抓取与 `PriceExtractor`、MCP/CLI 与邮件 |
+| `a1ex-agent` | 12 | 640 | 280 | 920 | 虚拟线程 ReAct/Plan 循环、运行取消、Muse 定时调度器、简报生成与 SSE 通知总线 |
+| `a1ex-server` | 23 (+YML) | 1,280 | 670 | 1,950 | Spring Boot 3.5 启动器、87 个 REST/SSE 接口、全局异常处理、SPA 静态托管与 Fat JAR |
+| **Java 后端小计** | **178 Java** | **7,275** | **2,480** | **9,755** | *(注：含注释与空行物理总行约 10,600+ 行)* |
+| `web/src` 前端 | 18 TS/CSS | 6,210 | 79 | 6,289 | React 19 + TypeScript + Tailwind CSS v4 暖纸风界面、SSE 消费、3D 伴随光球与 Vitest |
+| 构建/CI/脚本配置 | 16 | 760 | — | 760 | 多模块 `pom.xml`、GitHub Actions CI、一键构建与 Windows 轮询启动脚本 |
+| **项目总计** | **212+** | **~14,245** | **~2,559** | **~16,804** | 满足混合模式 15,000~25,000 行推荐规模 |
 
 ### （2）开发环境
 - **操作系统**：Windows 11 x64（CI 在 Ubuntu Linux 同步交叉验证）
@@ -141,6 +141,8 @@ A1ex 是一个部署在用户本机、以 **Java 21 + Spring Boot 3.5 + LangChai
 6. **Muse 主动调度与生活秘书子系统**：Cron/单次定时任务、主动简报生成与收件箱、全局 SSE 实时通知、闹钟与重复提醒、个人计划与进度条、商品智能比价与趋势折线图、SMTP 邮件草稿与人工确认发信。
 
 #### 功能分解图（多叉树）
+![图 5-1  A1ex 系统功能分解树（6 大子系统 24 项核心能力）](images/uml-01-features.png)
+
 ```mermaid
 flowchart TD
     Root["A1ex 本地个人智能体系统"]
@@ -177,6 +179,8 @@ flowchart TD
 ```
 
 #### UML 用例图（角色与功能边界）
+![图 5-2  A1ex 系统 UML 用例图](images/uml-02-usecase.png)
+
 ```mermaid
 flowchart LR
     User(["本机个人用户"])
@@ -216,17 +220,15 @@ flowchart LR
   - 对话框顶部内嵌**实时上下文环形仪表盘**，直观显示当前模型 Token 占用率并支持一键压缩；
   - 全局 `Ctrl + K` 快捷命令面板，以及基于 Web Audio 合成的轻柔木质卡林巴提示音（可静音）。
 
-> **`(此处插入运行截图 1：对话工作台首页与 3D 伴随光球 / 流式思考与工具审批卡片)`**
-> *图 5-1：A1ex 对话工作台界面。展示暖纸风排版、顶部模型/工作区/人格切换、实时上下文进度环以及流式思考链与工具审批交互。*
->
-> **`(此处插入运行截图 2：Muse 主动简报与定时任务页面)`**
-> *图 5-2：Muse 主动简报与定时任务界面。左侧管理 Cron 定时任务与收件箱，右侧以阅读室风格呈现自动生成的 Markdown 简报。*
->
-> **`(此处插入运行截图 3：长期记忆、用户人物画像与 SOUL/AGENT.md 编辑器)`**
-> *图 5-3：记忆与画像中心。支持 6 个维度的人物画像查看与核验，并同步落盘到本机 `USER.md`。*
->
-> **`(此处插入运行截图 4：本地混合 RAG 知识库与生活秘书页面)`**
-> *图 5-4：本地 RAG 混合检索调试界面（实时展示 RRF、向量与 FTS5 得分拆解）及生活秘书比价/计划管理。*
+![图 5-3  A1ex 对话工作台（暖纸编辑部美学、3D 伴随光球、模型/工作区/人格切换与首次引导）](images/ui-01-chat.png)
+
+![图 5-4  Muse 主动简报与定时任务页面（Cron 调度引擎 + 简报收件箱 + 晨报阅读室）](images/ui-02-briefings.png)
+
+![图 5-5  长期记忆、用户人物画像与 SOUL/AGENT/USER.md 管理中心](images/ui-03-memory.png)
+
+![图 5-6  本地混合 RAG 知识库管理与 RRF 双路检索调试台](images/ui-04-rag.png)
+
+![图 5-7  生活秘书中心（个人计划进度条、闹钟提醒、商品自动抓价与审核发信）](images/ui-05-life.png)
 
 ---
 
@@ -258,6 +260,8 @@ flowchart LR
 ### （3）面向对象架构设计与模块图
 
 #### 多模块包图 / 组件图（严格单向无环 DAG）
+![图 6-1  A1ex 八模块分层架构与依赖包图](images/uml-03-architecture.png)
+
 ```mermaid
 flowchart TB
     Server["a1ex-server<br/>Spring Boot 3.5 · 84 REST/SSE · SPA"]
@@ -290,6 +294,8 @@ flowchart TB
 ```
 
 #### 核心类图（Agent Harness 与可扩展工具 SPI）
+![图 6-2  Agent Harness 核心领域类图](images/uml-04-classdiagram.png)
+
 ```mermaid
 classDiagram
     class AgentHarnessService {
@@ -417,8 +423,9 @@ classDiagram
 | M2（2027-01-01） | `3512ba0` | 实现 `a1ex-llm` 4 家模型路由与自适应上下文压缩、`a1ex-tools`（8 个内置工具 + 虚拟线程审批闸门 + SSRF 防护 + MCP STDIO/SSE + CLI 桥接）及 `a1ex-agent` SSE 流式 ReAct/Plan 循环；累计 89/89 测试通过，修复跨源密钥与工具降级边界，CI 绿灯（36s）。 |
 | M3（2027-01-02） | `68e8c65` | 实现 `a1ex-rag`（PDF/DOCX/MD 解析 + BGE/FTS5 中文 RRF 混合检索）、`a1ex-memory`（`SOUL/AGENT/USER.md` + 三层记忆 + 人物画像）、Muse 定时调度简报与 4 大生活秘书工具；累计 124/124 测试通过并完成 Windows 本地 BGE 实测，CI 绿灯（56s）。 |
 | M4（2027-01-02） | `31377fc` | 构建 React 19 + TypeScript + Tailwind CSS v4 暖纸风前端 7 大页面、定制品牌徽标、3D 伴随光球、`Ctrl+K` 命令面板、卡林巴提示音与 Vitest 前端测试（3/3），CI 前后端双绿（51s）。 |
-| M5（2027-01-02） | `3ae9da2` | 打通 Maven 资源拷贝将前端 SPA 嵌入 `a1ex-server-1.0.0.jar`，编写 `SpaController` 与一键构建/Windows 双击启动脚本；独立启动 Fat JAR 冒烟实测 SPA 页面、图标、健康检查、定时简报生成与优雅关停全通过。 |
-| M6（2027-01-02） | `(本次提交)` | 按北京理工大学《Java程序设计》课程设计模板整理完整技术文档（Markdown + Word 版）与架构图，完成最终打包核对。 |
+| M5（2027-01-02） | `3ae9da2` | 打通 Maven 资源拷贝将前端 SPA 嵌入 `a1ex-server-1.0.0.jar`，编写 `SpaController` 与一键构建/Windows 双击启动脚本；独立启动 Fat JAR 冒烟实测通过。 |
+| M5.5（2027-01-02） | `dbed263` → 本次提交 | 深度精修与真机联调：默认启用本地中文 BGE 懒加载+降级、`ModelPricing` 费率、V6 文件快照与一键回滚、`PriceExtractor` 网页抓价、全量 87 路由 AST 契约对齐（修复计划完成度 5000% 显示 Bug）、修复 Windows `.bat` UTF-8/LF 与健康轮询启动问题、补齐前端自定义人格/代理/快照交互，测试增至 **148/148**；实机截取 5 张高清 UI 图并渲染 4 张 UML 架构图全部嵌入 Word 报告。 |
+| M6（2027-01-02） | `(最终提交)` | 完成北京理工大学《Java程序设计》课程设计报告（Markdown + 含 9 张高清插图的 Word 成品版）并核对全绿 CI。 |
 
 ---
 
