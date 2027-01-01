@@ -9,5 +9,9 @@ public record Plan(
         String description,
         LocalDate targetDate,
         int priority,
-        int completionPercentage) {
+        int completionPercentage, java.time.Instant createdAt) {
+    public Plan(String id, String title, String category, String description, LocalDate targetDate, int priority,
+                int completionPercentage) {
+        this(id, title, category, description, targetDate, priority, completionPercentage, java.time.Instant.now());
+    }
 }

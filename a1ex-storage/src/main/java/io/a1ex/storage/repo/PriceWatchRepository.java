@@ -16,9 +16,9 @@ public final class PriceWatchRepository {
     public PriceWatchRepository(SqliteDatabase db) {
         jdbc = new Jdbc(db);
         rows = new JdbcTable<>(jdbc, "price_watches",
-                "id, product_name, category, target_price, currency, notes",
+                "id, product_name, category, target_price, currency, notes, created_at",
                 PriceWatchRepository::read, v -> new Object[]{
-                    v.id(), v.productName(), v.category(), v.targetPrice(), v.currency(), v.notes()
+                    v.id(), v.productName(), v.category(), v.targetPrice(), v.currency(), v.notes(), v.createdAt()
                 });
         snapshots = new JdbcTable<>(jdbc, "price_snapshots",
                 "id, watch_id, source_name, price, url, in_stock, captured_at",
@@ -30,7 +30,8 @@ public final class PriceWatchRepository {
     private static PriceWatch read(ResultSet r) throws SQLException {
         return new PriceWatch(
                 r.getString("id"), r.getString("product_name"), r.getString("category"),
-                r.getBigDecimal("target_price"), r.getString("currency"), r.getString("notes"));
+                r.getBigDecimal("target_price"), r.getString("currency"), r.getString("notes"),
+                Jdbc.instant(r.getString("created_at")));
     }
 
     public void save(PriceWatch value) {

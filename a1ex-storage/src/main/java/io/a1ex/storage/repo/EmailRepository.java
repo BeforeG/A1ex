@@ -4,6 +4,7 @@ import io.a1ex.common.model.*;
 import io.a1ex.storage.SqliteDatabase;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -71,6 +72,37 @@ public final class EmailRepository {
 
     public boolean deleteDraft(String id) {
         return drafts.delete(id);
+    }
+
+    public record Settings(boolean enabled, String secretRef) {}
+    public record Delivery(String status, String errorMessage) {}
+
+    public Settings settings(String id) {
+        return jdbc.query("SELECT enabled,secret_ref FROM email_configs WHERE id=?",
+                r -> new Settings(r.getBoolean(1), r.getString(2)), id).stream()
+                .findFirst().orElse(new Settings(false, null));
+    }
+
+    public void settings(String id, boolean enabled, String secretRef) {
+        jdbc.update("UPDATE email_configs SET enabled=?,secret_ref=? WHERE id=?", enabled, secretRef, id);
+    }
+
+    public Delivery delivery(String id) {
+        return jdbc.query("SELECT delivery_status,error_message FROM email_drafts WHERE id=?",
+                r -> new Delivery(r.getString(1), r.getString(2)), id).getFirst();
+    }
+
+    public boolean claimForDelivery(String id, String configId) {
+        return jdbc.update("""
+                UPDATE email_drafts SET delivery_status='SENDING', approval_status='APPROVED', config_id=?, error_message=NULL
+                WHERE id=? AND sent_at IS NULL AND delivery_status IN ('DRAFT','FAILED')
+                AND approval_status IN ('PENDING','APPROVED')
+                """, configId, id) == 1;
+    }
+
+    public void finishDelivery(String id, Instant sentAt, String error) {
+        jdbc.update("UPDATE email_drafts SET delivery_status=?,sent_at=?,error_message=? WHERE id=? AND delivery_status='SENDING'",
+                sentAt == null ? "FAILED" : "SENT", sentAt, error, id);
     }
 
     public boolean approve(String id) {

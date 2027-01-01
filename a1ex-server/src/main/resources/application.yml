@@ -7,6 +7,10 @@ server:
       charset: UTF-8
       force-response: true
 spring:
+  servlet:
+    multipart:
+      max-file-size: 16MB
+      max-request-size: 17MB
   threads:
     virtual:
       enabled: true
@@ -14,4 +18,8 @@ spring:
     serialization:
       write-dates-as-timestamps: false
 a1ex:
+  rag:
+    embedding: hashed
+  scheduler:
+    interval: 15s
   data-dir: ${user.home}/.a1ex

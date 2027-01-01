@@ -12,7 +12,7 @@ public record MemoryItem(
         List<String> tags,
         boolean pinned,
         String sourceConversationId,
-        float[] embedding,
+        @com.fasterxml.jackson.annotation.JsonIgnore float[] embedding,
         int accessCount,
         Instant lastAccessedAt,
         Instant createdAt) {

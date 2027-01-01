@@ -9,5 +9,8 @@ public record Alarm(
         String repeatRule,
         String note,
         String soundKey,
-        String status) {
+        String status, Instant createdAt) {
+    public Alarm(String id, String title, Instant triggerAt, String repeatRule, String note, String soundKey, String status) {
+        this(id, title, triggerAt, repeatRule, note, soundKey, status, Instant.now());
+    }
 }

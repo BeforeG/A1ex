@@ -19,13 +19,6 @@ public class AgentConfig {
     @Bean @ConditionalOnMissingBean
     LlmClient llmClient(ProviderCredentials credentials) { return new LangChain4jLlmClient(credentials); }
 
-    @Bean @ConditionalOnMissingBean
-    RagContextHook ragContextHook() { return RagContextHook.NONE; }
-    @Bean @ConditionalOnMissingBean
-    MemoryContextHook memoryContextHook() { return MemoryContextHook.NONE; }
-    @Bean @ConditionalOnMissingBean
-    PostTurnMemoryHook postTurnMemoryHook() { return PostTurnMemoryHook.NONE; }
-
     @Bean
     ProviderConnectionTester providerTester(ProviderCredentials credentials, ModelProfileRegistry profiles) {
         return new ProviderConnectionTester(credentials, profiles);
@@ -40,9 +33,10 @@ public class AgentConfig {
     }
 
     @Bean @DependsOn("schemaMigrator")
-    ToolRegistry toolRegistry(SqliteDatabase db, CliToolRepository cli, FileSnapshotManager files) {
+    ToolRegistry toolRegistry(SqliteDatabase db, CliToolRepository cli, FileSnapshotManager files, LifeSecretaryService life) {
         var registry = new ToolRegistry(new ToolSettingsRepository(db));
         BuiltinTools.register(registry, files);
+        LifeTools.register(registry, life);
         cli.list().forEach(config -> registry.register(new CliToolAdapter(config)));
         return registry;
     }

@@ -12,6 +12,10 @@
 
     <dependencies>
         <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-context</artifactId>
+        </dependency>
+        <dependency>
             <groupId>io.a1ex</groupId>
             <artifactId>a1ex-common</artifactId>
             <version>${project.version}</version>

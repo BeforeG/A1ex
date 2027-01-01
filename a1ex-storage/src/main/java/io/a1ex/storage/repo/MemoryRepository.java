@@ -48,6 +48,11 @@ public final class MemoryRepository {
         return rows.list("ORDER BY rowid");
     }
 
+    public boolean contains(MemoryLayer layer, String content) {
+        return !jdbc.query("SELECT 1 FROM memories WHERE layer=? AND content=? COLLATE NOCASE LIMIT 1",
+                r -> r.getInt(1), layer, content).isEmpty();
+    }
+
     public boolean delete(String id) {
         return rows.delete(id);
     }

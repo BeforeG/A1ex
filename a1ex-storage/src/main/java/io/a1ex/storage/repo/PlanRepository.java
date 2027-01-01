@@ -15,10 +15,10 @@ public final class PlanRepository {
     public PlanRepository(SqliteDatabase db) {
         jdbc = new Jdbc(db);
         rows = new JdbcTable<>(jdbc, "plans",
-                "id, title, category, description, target_date, priority, completion_percentage",
+                "id, title, category, description, target_date, priority, completion_percentage, created_at",
                 PlanRepository::read, v -> new Object[]{
                     v.id(), v.title(), v.category(), v.description(), v.targetDate(), v.priority(),
-                    v.completionPercentage()
+                    v.completionPercentage(), v.createdAt()
                 });
         items = new JdbcTable<>(jdbc, "plan_items",
                 "id, plan_id, parent_id, title, due_date, priority, completed",
@@ -31,7 +31,7 @@ public final class PlanRepository {
         return new Plan(
                 r.getString("id"), r.getString("title"), r.getString("category"),
                 r.getString("description"), Jdbc.date(r.getString("target_date")), r.getInt("priority"),
-                r.getInt("completion_percentage"));
+                r.getInt("completion_percentage"), Jdbc.instant(r.getString("created_at")));
     }
 
     public void save(Plan value) {

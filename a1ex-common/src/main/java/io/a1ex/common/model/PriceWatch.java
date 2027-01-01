@@ -8,5 +8,8 @@ public record PriceWatch(
         String category,
         BigDecimal targetPrice,
         String currency,
-        String notes) {
+        String notes, java.time.Instant createdAt) {
+    public PriceWatch(String id, String productName, String category, BigDecimal targetPrice, String currency, String notes) {
+        this(id, productName, category, targetPrice, currency, notes, java.time.Instant.now());
+    }
 }

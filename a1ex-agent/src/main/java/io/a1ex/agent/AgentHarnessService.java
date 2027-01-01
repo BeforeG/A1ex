@@ -270,7 +270,18 @@ public final class AgentHarnessService implements AutoCloseable {
                 audit.save(new AuditLogEntry(Ids.next(), "agent.turn", c.id(), id, true, Instant.now()));
                 return null;
             });
-            var insights = hooks.post().extract(c, user, assistant);
+            var extraction = new FutureTask<>(() -> hooks.post().extract(c, user, assistant));
+            Thread.startVirtualThread(extraction);
+            List<Insight> insights = List.of();
+            try {
+                insights = extraction.get(5, TimeUnit.SECONDS);
+            } catch (InterruptedException interrupted) {
+                extraction.cancel(true);
+                throw new CancellationException();
+            } catch (ExecutionException | TimeoutException failure) {
+                extraction.cancel(true);
+                audit.save(new AuditLogEntry(Ids.next(), "memory.extract", c.id(), id, false, Instant.now()));
+            }
             if (!insights.isEmpty()) send.accept(new MemoryExtracted(id, insights.size(), insights));
             send.accept(new Done(id, assistant.id(), input, output, input + output, (System.nanoTime() - start) / 1_000_000));
         }

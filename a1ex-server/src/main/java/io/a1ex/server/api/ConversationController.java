@@ -3,6 +3,8 @@ package io.a1ex.server.api;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.a1ex.agent.AgentHarnessService;
+import io.a1ex.agent.NotificationBus;
+import io.a1ex.common.event.AgentStreamEvent.ApprovalRequired;
 import io.a1ex.common.error.*;
 import io.a1ex.common.model.*;
 import io.a1ex.common.util.Ids;
@@ -31,10 +33,12 @@ public class ConversationController {
     private final AdaptiveContextManager contexts;
     private final AgentHarnessService agent;
     private final ToolPolicyEngine policy;
+    private final NotificationBus notifications;
 
     public ConversationController(ConversationRepository chats, MessageRepository messages, ProviderRepository providers,
                                   PersonaRepository personas, WorkspaceRepository workspaces, AdaptiveContextManager contexts,
-                                  AgentHarnessService agent, ToolPolicyEngine policy) {
+                                  AgentHarnessService agent, ToolPolicyEngine policy, NotificationBus notifications) {
+        this.notifications = notifications;
         this.chats = chats;
         this.messages = messages;
         this.providers = providers;
@@ -144,6 +148,7 @@ public class ConversationController {
         String run = agent.runTurn(id, turn, event -> {
             try {
                 emitter.send(SseEmitter.event().name(event.eventName()).data(event, MediaType.APPLICATION_JSON));
+                if (event instanceof ApprovalRequired approval) notifications.publish("approval", approval);
             } catch (IOException | IllegalStateException e) {
                 agent.cancelRun(event.runId());
                 throw new CancellationException();

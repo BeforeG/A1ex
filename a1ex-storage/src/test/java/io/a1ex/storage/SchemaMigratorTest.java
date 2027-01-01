@@ -33,7 +33,7 @@ class SchemaMigratorTest extends DatabaseTest {
         assertThat(providers.findDefault()).contains(config);
         assertThat(personas.list()).hasSize(4).allMatch(p -> p.builtIn() && p.agentMarkdown().contains("AGENT"));
         db.withConnection(c -> {
-            assertThat(scalar(c, "PRAGMA user_version")).isEqualTo("4");
+            assertThat(scalar(c, "PRAGMA user_version")).isEqualTo("5");
             assertThat(scalar(c, "PRAGMA integrity_check")).isEqualTo("ok");
             assertThat(scalar(c, "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='rag_chunks_fts'"))
                     .isEqualTo("1");

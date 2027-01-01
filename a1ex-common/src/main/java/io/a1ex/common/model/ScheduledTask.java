@@ -18,4 +18,6 @@ public record ScheduledTask(
         Instant nextRunAt,
         Instant lastRunAt,
         String lastRunStatus) {
+    @com.fasterxml.jackson.annotation.JsonProperty
+    public String lastStatus() { return lastRunStatus; }
 }

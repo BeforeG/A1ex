@@ -13,6 +13,20 @@
     <dependencies>
         <dependency>
             <groupId>io.a1ex</groupId>
+            <artifactId>a1ex-rag</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.a1ex</groupId>
+            <artifactId>a1ex-memory</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-mail</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.a1ex</groupId>
             <artifactId>a1ex-llm</artifactId>
             <version>${project.version}</version>
         </dependency>
@@ -56,6 +70,15 @@
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+                <configuration>
+                    <!-- Spring's JCL bridge already supplies PDFBox's logging API. -->
+                    <excludes>
+                        <exclude>
+                            <groupId>commons-logging</groupId>
+                            <artifactId>commons-logging</artifactId>
+                        </exclude>
+                    </excludes>
+                </configuration>
             </plugin>
         </plugins>
     </build>

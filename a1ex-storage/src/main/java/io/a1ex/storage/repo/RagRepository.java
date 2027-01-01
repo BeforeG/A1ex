@@ -96,6 +96,49 @@ public final class RagRepository {
         return chunks.list("ORDER BY rowid");
     }
 
+    public record Counts(int documentCount, int chunkCount) {}
+    public record LexicalHit(String id, double score) {}
+
+    public Counts counts(String collectionId) {
+        return jdbc.query("""
+                SELECT count(DISTINCT d.id), count(c.id) FROM rag_documents d
+                LEFT JOIN rag_chunks c ON d.id=c.doc_id WHERE d.collection_id=?
+                """, r -> new Counts(r.getInt(1), r.getInt(2)), collectionId).getFirst();
+    }
+
+    public void characterCount(String docId, int count) {
+        jdbc.update("UPDATE rag_documents SET char_count=? WHERE id=?", count, docId);
+    }
+
+    public int[] documentStats(String docId) {
+        return jdbc.query("""
+                SELECT char_count, (SELECT count(*) FROM rag_chunks WHERE doc_id = d.id)
+                FROM rag_documents d WHERE d.id=?
+                """, r -> new int[]{r.getInt(1), r.getInt(2)}, docId).getFirst();
+    }
+
+    public List<RagChunk> unindexed() {
+        return chunks.list("WHERE rowid NOT IN (SELECT rowid FROM rag_terms_fts)");
+    }
+
+    public void index(String chunkId, String terms) {
+        jdbc.update("INSERT OR REPLACE INTO rag_terms_fts(rowid, terms) SELECT rowid, ? FROM rag_chunks WHERE id=?",
+                terms, chunkId);
+    }
+
+    public List<LexicalHit> lexical(String expression, List<String> docIds, int limit) {
+        return jdbc.query("""
+                SELECT c.id, -bm25(rag_terms_fts) AS score FROM rag_terms_fts
+                JOIN rag_chunks c ON c.rowid=rag_terms_fts.rowid
+                WHERE rag_terms_fts MATCH ? AND c.doc_id IN (SELECT value FROM json_each(?))
+                ORDER BY score DESC, c.id LIMIT ?
+                """, r -> new LexicalHit(r.getString(1), r.getDouble(2)), expression, docIds, limit);
+    }
+
+    public List<RagChunk> forDocuments(List<String> ids) {
+        return chunks.list("WHERE doc_id IN (SELECT value FROM json_each(?))", ids);
+    }
+
     public boolean deleteChunk(String id) {
         return chunks.delete(id);
     }
