@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Activity,
   CheckCircle2,
@@ -27,6 +28,12 @@ import type {
   UsageStat,
 } from '../types/api';
 import { api } from '../lib/api';
+import {
+  AtelierDrawer,
+  EDITORIAL_EASE,
+  SpringSwitch,
+  SpringTabs,
+} from '../components/MotionPrimitives';
 
 interface SettingsViewProps {
   providers: ProviderView[];
@@ -42,8 +49,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onToast,
 }) => {
   const [tab, setTab] = useState<'providers' | 'tools' | 'system'>('providers');
+  const [customDrawerOpen, setCustomDrawerOpen] = useState(false);
 
-  // Provider edit states
   const [drafts, setDrafts] = useState<
     Record<
       string,
@@ -59,7 +66,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       }
     >
   >({});
-  const [addingCustom, setAddingCustom] = useState(false);
   const [customId, setCustomId] = useState('');
   const [customName, setCustomName] = useState('');
   const [customUrl, setCustomUrl] = useState('');
@@ -69,7 +75,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [testingId, setTestingId] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<Record<string, { ok: boolean; text: string; models: string[] }>>({});
 
-  // Tools / MCP / CLI
   const [tools, setTools] = useState<ToolView[]>([]);
   const [mcpServers, setMcpServers] = useState<McpServerView[]>([]);
   const [cliTools, setCliTools] = useState<CliToolConfig[]>([]);
@@ -81,7 +86,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [cliDesc, setCliDesc] = useState('');
   const [cliTpl, setCliTpl] = useState('');
 
-  // System stats
   const [usage, setUsage] = useState<UsageStat[]>([]);
   const [audit, setAudit] = useState<AuditLogEntry[]>([]);
 
@@ -174,7 +178,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         enabled: true,
         isDefault: false,
       });
-      setAddingCustom(false);
+      setCustomDrawerOpen(false);
       setCustomId('');
       setCustomName('');
       setCustomUrl('');
@@ -260,497 +264,470 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const totalTokens = usage.reduce((acc, u) => acc + u.promptTokens + u.completionTokens, 0);
 
   return (
-    <div className="h-full flex flex-col bg-[var(--bg-canvas)]">
-      <header className="px-6 py-4 border-b border-[var(--border-soft)] flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="font-serif-editorial text-2xl font-medium text-[var(--ink-primary)]">
-            模型引擎、工具桥接与系统治理
-          </h2>
-          <p className="text-xs text-[var(--ink-muted)] mt-0.5">
-            聚焦精调 DeepSeek、本地 Ollama、Kimi 与 OpenAI / 订阅代理，所有 API Key 经 AES-256-GCM 本地加密
-          </p>
+    <div className="h-full flex flex-col overflow-hidden">
+      <header className="shrink-0 px-8 lg:px-12 pt-7 pb-0 border-b border-[var(--border-soft)]">
+        <div className="flex flex-wrap items-end justify-between gap-4 pb-5">
+          <div>
+            <div className="eyebrow">MODEL ENGINE · GOVERNANCE · AES-256-GCM VAULT</div>
+            <h1 className="font-display text-4xl sm:text-[42px] text-[var(--ink-primary)] mt-1">
+              模型路由、工具与系统治理
+            </h1>
+          </div>
+          {tab === 'providers' && (
+            <button
+              type="button"
+              onClick={() => setCustomDrawerOpen(true)}
+              className="tactile-btn inline-flex items-center gap-1.5 rounded-xl px-4.5 py-2.5 text-xs font-medium bg-[var(--ink-primary)] text-[var(--bg-canvas)] cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" /> 新增自定义代理
+            </button>
+          )}
         </div>
 
-        <div className="inline-flex rounded-full p-1 bg-[var(--bg-sidebar)] border border-[var(--border-soft)] text-xs">
-          {[
-            { id: 'providers', label: '大模型路由', icon: Cpu },
-            { id: 'tools', label: '工具 / MCP / CLI', icon: Wrench },
+        <SpringTabs
+          layoutId="settings-tabs-pill"
+          value={tab}
+          onChange={setTab}
+          items={[
+            { id: 'providers', label: '大模型路由', icon: Cpu, badge: providers.length },
+            { id: 'tools', label: '工具 / MCP / CLI', icon: Wrench, badge: tools.length },
             { id: 'system', label: '用量与审计', icon: Activity },
-          ].map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setTab(id as typeof tab)}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-medium transition-all cursor-pointer ${
-                tab === id
-                  ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-2xs'
-                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              {label}
-            </button>
-          ))}
-        </div>
+          ]}
+        />
       </header>
 
-      <div className="flex-1 overflow-y-auto p-6">
-        <div className="max-w-5xl mx-auto">
-          {tab === 'providers' && (
-            <div className="space-y-4">
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => setAddingCustom((v) => !v)}
-                  className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5 text-[var(--accent)]" />
-                  新增自定义供应商 / 订阅代理
-                </button>
-              </div>
-
-              {addingCustom && (
-                <form
-                  onSubmit={(e) => void handleCreateCustomProvider(e)}
-                  className="rounded-2xl border border-[var(--accent-ring)] bg-[var(--bg-surface)] p-4 grid grid-cols-1 md:grid-cols-6 gap-2.5 text-xs animate-fade-up"
-                >
-                  <input required value={customId} onChange={(e) => setCustomId(e.target.value)} placeholder="ID（如 my-relay）" className="rounded-xl px-3 py-2 font-mono-code border border-[var(--border-soft)] bg-[var(--bg-canvas)]" />
-                  <input required value={customName} onChange={(e) => setCustomName(e.target.value)} placeholder="显示名称" className="rounded-xl px-3 py-2 border border-[var(--border-soft)] bg-[var(--bg-canvas)]" />
-                  <input required value={customUrl} onChange={(e) => setCustomUrl(e.target.value)} placeholder="https://relay.example.com/v1" className="md:col-span-2 rounded-xl px-3 py-2 font-mono-code border border-[var(--border-soft)] bg-[var(--bg-canvas)]" />
-                  <input required value={customModel} onChange={(e) => setCustomModel(e.target.value)} placeholder="默认模型 ID" className="rounded-xl px-3 py-2 font-mono-code border border-[var(--border-soft)] bg-[var(--bg-canvas)]" />
-                  <select value={customAuth} onChange={(e) => setCustomAuth(e.target.value as AuthMode)} className="rounded-xl px-2.5 py-2 border border-[var(--border-soft)] bg-[var(--bg-canvas)]">
-                    <option value="SUBSCRIPTION_PROXY">订阅 / 中转代理</option>
-                    <option value="API_KEY">API Key</option>
-                  </select>
-                  <input type="password" value={customKey} onChange={(e) => setCustomKey(e.target.value)} placeholder="API Key / Token" className="md:col-span-4 rounded-xl px-3 py-2 font-mono-code border border-[var(--border-soft)] bg-[var(--bg-canvas)]" />
-                  <button type="submit" className="md:col-span-2 rounded-xl py-2 font-medium bg-[var(--accent)] text-white cursor-pointer">
-                    加密保存并添加
-                  </button>
-                </form>
-              )}
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {providers.map((p) => {
-                const d = drafts[p.id];
-                if (!d) return null;
-                const tr = testResults[p.id];
-                return (
-                  <div
-                    key={p.id}
-                    className={`rounded-2xl border p-5 bg-[var(--bg-surface)] space-y-3 transition-all ${
-                      p.isDefault ? 'border-[var(--accent-ring)] shadow-xs' : 'border-[var(--border-soft)]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-semibold text-sm text-[var(--ink-primary)]">{p.displayName}</span>
-                          {p.isDefault && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-[var(--accent-soft)] text-[var(--accent)]">
-                              主力默认
-                            </span>
-                          )}
+      <div className="flex-1 overflow-y-auto px-8 lg:px-12 py-8">
+        <div className="max-w-5xl">
+          <AnimatePresence mode="wait">
+            {tab === 'providers' && (
+              <motion.div
+                key="providers"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.22, ease: EDITORIAL_EASE }}
+                className="border-t border-[var(--border-soft)] grid grid-cols-1 md:grid-cols-2"
+              >
+                {providers.map((p, idx) => {
+                  const d = drafts[p.id];
+                  if (!d) return null;
+                  const tr = testResults[p.id];
+                  return (
+                    <div
+                      key={p.id}
+                      className={`p-7 border-b border-[var(--border-soft)] space-y-4 transition-colors hover:bg-[var(--bg-surface)]/55 ${
+                        idx % 2 === 0 ? 'md:border-r' : ''
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-2.5">
+                            <span
+                              className={`w-2 h-2 rounded-full ${
+                                p.enabled && (p.hasApiKey || p.authMode === 'LOCAL_NONE')
+                                  ? 'bg-[var(--sage)]'
+                                  : 'bg-[var(--ink-muted)]/40'
+                              }`}
+                            />
+                            <span className="font-display text-2xl text-[var(--ink-primary)]">{p.displayName}</span>
+                            {p.isDefault && (
+                              <span className="eyebrow text-[var(--accent)]">DEFAULT</span>
+                            )}
+                          </div>
+                          <div className="text-[11px] font-mono-code text-[var(--ink-muted)] mt-0.5">
+                            {p.providerType} · {p.hasApiKey ? p.apiKeyMasked : p.providerType === 'OLLAMA' ? '本机免密钥' : '未填密钥'}
+                          </div>
                         </div>
-                        <div className="text-[11px] text-[var(--ink-muted)] font-mono-code">
-                          {p.providerType} · {p.hasApiKey ? `密钥 ${p.apiKeyMasked}` : p.providerType === 'OLLAMA' ? '本机免密钥' : '未填密钥'}
-                        </div>
-                      </div>
-                      <label className="inline-flex items-center gap-1.5 text-xs text-[var(--ink-secondary)] cursor-pointer">
-                        <input
-                          type="checkbox"
+                        <SpringSwitch
                           checked={d.enabled}
-                          onChange={(e) => setDrafts((m) => ({ ...m, [p.id]: { ...d, enabled: e.target.checked } }))}
-                          className="accent-[var(--accent)]"
-                        />
-                        启用
-                      </label>
-                    </div>
-
-                    <div className="space-y-2 text-xs">
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="block text-[10.5px] text-[var(--ink-muted)] mb-1">接入模式</label>
-                          <select
-                            value={d.authMode}
-                            onChange={(e) => setDrafts((m) => ({ ...m, [p.id]: { ...d, authMode: e.target.value as AuthMode } }))}
-                            className="w-full rounded-xl px-2.5 py-1.5 border border-[var(--border-soft)] bg-[var(--bg-canvas)]"
-                          >
-                            <option value="API_KEY">官方 API Key</option>
-                            <option value="SUBSCRIPTION_PROXY">订阅 / 中转代理</option>
-                            <option value="LOCAL_NONE">本地无密钥 (Ollama)</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-[10.5px] text-[var(--ink-muted)] mb-1">默认模型</label>
-                          <input
-                            value={d.defaultModel}
-                            onChange={(e) => setDrafts((m) => ({ ...m, [p.id]: { ...d, defaultModel: e.target.value } }))}
-                            className="w-full rounded-xl px-2.5 py-1.5 font-mono-code border border-[var(--border-soft)] bg-[var(--bg-canvas)]"
-                          />
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="block text-[10.5px] text-[var(--ink-muted)] mb-1">Base URL</label>
-                        <input
-                          value={d.baseUrl}
-                          onChange={(e) => setDrafts((m) => ({ ...m, [p.id]: { ...d, baseUrl: e.target.value } }))}
-                          className="w-full rounded-xl px-2.5 py-1.5 font-mono-code border border-[var(--border-soft)] bg-[var(--bg-canvas)]"
+                          onChange={(v) => setDrafts((m) => ({ ...m, [p.id]: { ...d, enabled: v } }))}
                         />
                       </div>
 
-                      {d.authMode !== 'LOCAL_NONE' && (
+                      <div className="space-y-3 text-xs">
+                        <div className="grid grid-cols-2 gap-4">
+                          <div>
+                            <label className="block text-[10.5px] text-[var(--ink-muted)] mb-1">接入模式</label>
+                            <select
+                              value={d.authMode}
+                              onChange={(e) => setDrafts((m) => ({ ...m, [p.id]: { ...d, authMode: e.target.value as AuthMode } }))}
+                              className="w-full hairline-input py-1.5 bg-transparent"
+                            >
+                              <option value="API_KEY" className="bg-[var(--bg-surface)]">官方 API Key</option>
+                              <option value="SUBSCRIPTION_PROXY" className="bg-[var(--bg-surface)]">订阅 / 中转代理</option>
+                              <option value="LOCAL_NONE" className="bg-[var(--bg-surface)]">本地无密钥 (Ollama)</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-[10.5px] text-[var(--ink-muted)] mb-1">默认模型</label>
+                            <input
+                              value={d.defaultModel}
+                              onChange={(e) => setDrafts((m) => ({ ...m, [p.id]: { ...d, defaultModel: e.target.value } }))}
+                              className="w-full hairline-input py-1.5 font-mono-code"
+                            />
+                          </div>
+                        </div>
+
                         <div>
-                          <label className="block text-[10.5px] text-[var(--ink-muted)] mb-1">API Key / 订阅令牌（留空保持不变）</label>
+                          <label className="block text-[10.5px] text-[var(--ink-muted)] mb-1">Base URL</label>
                           <input
-                            type="password"
-                            value={d.apiKey}
-                            onChange={(e) => setDrafts((m) => ({ ...m, [p.id]: { ...d, apiKey: e.target.value } }))}
-                            placeholder={p.hasApiKey ? p.apiKeyMasked : '输入密钥…'}
-                            className="w-full rounded-xl px-2.5 py-1.5 font-mono-code border border-[var(--border-soft)] bg-[var(--bg-canvas)]"
+                            value={d.baseUrl}
+                            onChange={(e) => setDrafts((m) => ({ ...m, [p.id]: { ...d, baseUrl: e.target.value } }))}
+                            className="w-full hairline-input py-1.5 font-mono-code"
                           />
+                        </div>
+
+                        {d.authMode !== 'LOCAL_NONE' && (
+                          <div>
+                            <label className="block text-[10.5px] text-[var(--ink-muted)] mb-1">API Key（留空保持不变）</label>
+                            <input
+                              type="password"
+                              value={d.apiKey}
+                              onChange={(e) => setDrafts((m) => ({ ...m, [p.id]: { ...d, apiKey: e.target.value } }))}
+                              placeholder={p.hasApiKey ? p.apiKeyMasked : '输入密钥…'}
+                              className="w-full hairline-input py-1.5 font-mono-code"
+                            />
+                          </div>
+                        )}
+
+                        <details className="pt-1">
+                          <summary className="text-[11px] text-[var(--ink-muted)] cursor-pointer hover:text-[var(--ink-primary)]">
+                            高级配置（上下文覆盖 / 自定义代理请求头）
+                          </summary>
+                          <div className="mt-3 space-y-2.5">
+                            <input
+                              type="number"
+                              value={d.contextWindowOverride}
+                              onChange={(e) => setDrafts((m) => ({ ...m, [p.id]: { ...d, contextWindowOverride: e.target.value } }))}
+                              placeholder="上下文窗口覆盖（留空用模型默认）"
+                              className="w-full hairline-input py-1.5 font-mono-code"
+                            />
+                            <textarea
+                              rows={2}
+                              value={d.headersText}
+                              onChange={(e) => setDrafts((m) => ({ ...m, [p.id]: { ...d, headersText: e.target.value } }))}
+                              placeholder="自定义请求头，每行一个（如 X-Tier: pro）"
+                              className="w-full rounded-xl p-2.5 font-mono-code border border-[var(--border-soft)] bg-[var(--bg-surface)]"
+                            />
+                          </div>
+                        </details>
+                      </div>
+
+                      {tr && (
+                        <div className={`text-xs font-medium ${tr.ok ? 'text-[var(--sage)]' : 'text-[var(--crimson)]'}`}>
+                          {tr.text}
                         </div>
                       )}
 
-                      <details className="pt-0.5">
-                        <summary className="text-[11px] text-[var(--ink-muted)] cursor-pointer hover:text-[var(--ink-secondary)]">
-                          高级配置（上下文窗口覆盖 / 自定义代理请求头）
-                        </summary>
-                        <div className="mt-2 space-y-2">
+                      <div className="flex items-center justify-between gap-2 pt-2">
+                        <label className="inline-flex items-center gap-1.5 text-xs text-[var(--ink-secondary)] cursor-pointer">
                           <input
-                            type="number"
-                            value={d.contextWindowOverride}
-                            onChange={(e) => setDrafts((m) => ({ ...m, [p.id]: { ...d, contextWindowOverride: e.target.value } }))}
-                            placeholder="上下文窗口覆盖（留空用模型默认，如 128000）"
-                            className="w-full rounded-xl px-2.5 py-1.5 font-mono-code border border-[var(--border-soft)] bg-[var(--bg-canvas)]"
+                            type="checkbox"
+                            checked={d.isDefault}
+                            onChange={(e) => setDrafts((m) => ({ ...m, [p.id]: { ...d, isDefault: e.target.checked } }))}
+                            className="accent-[var(--accent)]"
                           />
-                          <textarea
-                            rows={2}
-                            value={d.headersText}
-                            onChange={(e) => setDrafts((m) => ({ ...m, [p.id]: { ...d, headersText: e.target.value } }))}
-                            placeholder="自定义请求头，每行一个（如 X-Subscription-Tier: pro）"
-                            className="w-full rounded-xl px-2.5 py-1.5 font-mono-code border border-[var(--border-soft)] bg-[var(--bg-canvas)]"
-                          />
+                          设为默认主力
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={testingId === p.id}
+                            onClick={() => void handleTestProvider(p.id)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)] cursor-pointer"
+                          >
+                            <RefreshCw className={`w-3 h-3 ${testingId === p.id ? 'animate-spin' : ''}`} />
+                            {p.providerType === 'OLLAMA' ? '探测模型' : '测试连通'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleSaveProvider(p)}
+                            className="tactile-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium bg-[var(--ink-primary)] text-[var(--bg-canvas)] cursor-pointer"
+                          >
+                            <Save className="w-3 h-3" /> 保存
+                          </button>
                         </div>
-                      </details>
+                      </div>
                     </div>
+                  );
+                })}
+              </motion.div>
+            )}
 
-                    {tr && (
+            {tab === 'tools' && (
+              <motion.div
+                key="tools"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.22, ease: EDITORIAL_EASE }}
+                className="space-y-10"
+              >
+                <section className="space-y-4">
+                  <div className="eyebrow">REGISTERED AGENT TOOLS · {tools.length}</div>
+                  <div className="border-t border-[var(--border-soft)] grid grid-cols-1 md:grid-cols-2">
+                    {tools.map((t, idx) => (
                       <div
-                        className={`rounded-xl px-3 py-2 text-[11px] ${
-                          tr.ok
-                            ? 'bg-[var(--sage-soft)] text-[var(--sage)]'
-                            : 'bg-[var(--crimson-soft)] text-[var(--crimson)]'
+                        key={t.name}
+                        className={`py-4 px-5 border-b border-[var(--border-soft)] flex items-start justify-between gap-4 text-xs ${
+                          idx % 2 === 0 ? 'md:border-r' : ''
                         }`}
                       >
-                        {tr.text}
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                      <label className="inline-flex items-center gap-1.5 text-xs text-[var(--ink-secondary)] cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={d.isDefault}
-                          onChange={(e) => setDrafts((m) => ({ ...m, [p.id]: { ...d, isDefault: e.target.checked } }))}
-                          className="accent-[var(--accent)]"
-                        />
-                        设为默认主力
-                      </label>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={testingId === p.id}
-                          onClick={() => void handleTestProvider(p.id)}
-                          className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs border border-[var(--border-strong)] bg-[var(--bg-canvas)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
-                        >
-                          <RefreshCw className={`w-3 h-3 ${testingId === p.id ? 'animate-spin' : ''}`} />
-                          {p.providerType === 'OLLAMA' ? '探测本地模型' : '测试连通'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleSaveProvider(p)}
-                          className="inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-medium bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] cursor-pointer"
-                        >
-                          <Save className="w-3 h-3" /> 保存
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-              </div>
-            </div>
-          )}
-
-          {tab === 'tools' && (
-            <div className="space-y-5">
-              {/* Built-in & registered tools */}
-              <div className="rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-surface)] p-4 space-y-3">
-                <div className="text-xs font-semibold text-[var(--ink-primary)]">
-                  Agent 已挂载工具清单 ({tools.length})
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                  {tools.map((t) => (
-                    <div
-                      key={t.name}
-                      className="rounded-xl p-3 border border-[var(--border-soft)] bg-[var(--bg-canvas)] flex items-start justify-between gap-2 text-xs"
-                    >
-                      <div className="space-y-0.5 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono-code font-medium text-[var(--ink-primary)]">{t.name}</span>
-                          <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-[var(--bg-surface)] text-[var(--ink-muted)]">
-                            {t.riskLevel}
-                          </span>
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono-code font-medium text-[var(--ink-primary)]">{t.name}</span>
+                            <span className="text-[10px] font-mono-code text-[var(--brass)]">{t.riskLevel}</span>
+                          </div>
+                          <p className="text-[11.5px] text-[var(--ink-muted)] line-clamp-2 leading-relaxed">{t.description}</p>
                         </div>
-                        <p className="text-[11px] text-[var(--ink-muted)] line-clamp-2">{t.description}</p>
-                      </div>
-                      <input
-                        type="checkbox"
-                        checked={t.enabled}
-                        onChange={async (e) => {
-                          await api.patchTool(t.name, { enabled: e.target.checked });
-                          await loadToolsAndSystem();
-                        }}
-                        className="accent-[var(--accent)] mt-1 cursor-pointer"
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* MCP Servers */}
-              <div className="rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-surface)] p-4 space-y-3">
-                <div className="flex items-center gap-2 text-xs font-semibold text-[var(--ink-primary)]">
-                  <Plug className="w-4 h-4 text-[var(--accent)]" />
-                  外部 MCP Server 注册表（STDIO / SSE JSON-RPC 2.0）
-                </div>
-                <form onSubmit={(e) => void handleCreateMcp(e)} className="grid grid-cols-1 md:grid-cols-12 gap-2">
-                  <input required value={mcpName} onChange={(e) => setMcpName(e.target.value)} placeholder="名称（如 filesystem）" className="md:col-span-3 rounded-xl px-3 py-2 text-xs border border-[var(--border-soft)] bg-[var(--bg-canvas)]" />
-                  <select value={mcpTransport} onChange={(e) => setMcpTransport(e.target.value as McpTransport)} className="md:col-span-2 rounded-xl px-2.5 py-2 text-xs border border-[var(--border-soft)] bg-[var(--bg-canvas)]">
-                    <option value="STDIO">STDIO 子进程</option>
-                    <option value="SSE">HTTP / SSE</option>
-                  </select>
-                  {mcpTransport === 'STDIO' ? (
-                    <input required value={mcpCmd} onChange={(e) => setMcpCmd(e.target.value)} placeholder="启动命令及参数（如 npx -y @modelcontextprotocol/server-memory）" className="md:col-span-5 rounded-xl px-3 py-2 text-xs font-mono-code border border-[var(--border-soft)] bg-[var(--bg-canvas)]" />
-                  ) : (
-                    <input required value={mcpUrl} onChange={(e) => setMcpUrl(e.target.value)} placeholder="http://127.0.0.1:3001/mcp" className="md:col-span-5 rounded-xl px-3 py-2 text-xs font-mono-code border border-[var(--border-soft)] bg-[var(--bg-canvas)]" />
-                  )}
-                  <button type="submit" className="md:col-span-2 rounded-xl py-2 text-xs font-medium bg-[var(--accent)] text-white cursor-pointer">
-                    添加 MCP
-                  </button>
-                </form>
-
-                {mcpServers.map((s) => (
-                  <div key={s.id} className="rounded-xl p-3 border border-[var(--border-soft)] bg-[var(--bg-canvas)] flex items-center justify-between gap-2 text-xs">
-                    <div>
-                      <span className="font-medium text-[var(--ink-primary)]">{s.name}</span>
-                      <span className="ml-2 font-mono-code text-[11px] text-[var(--ink-muted)]">{s.transport} · {s.status}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            await api.syncMcpServer(s.id);
+                        <SpringSwitch
+                          checked={t.enabled}
+                          onChange={async (v) => {
+                            await api.patchTool(t.name, { enabled: v });
                             await loadToolsAndSystem();
-                            onToast(`MCP「${s.name}」工具发现完成`, 'success');
-                          } catch (err) {
-                            onToast((err as Error).message, 'error');
-                          }
-                        }}
-                        className="px-2.5 py-1 rounded-full text-[11px] bg-[var(--accent-soft)] text-[var(--accent)] cursor-pointer"
-                      >
-                        发现工具
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await api.deleteMcpServer(s.id);
-                          await loadToolsAndSystem();
-                        }}
-                        className="text-[var(--ink-muted)] hover:text-[var(--crimson)] cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                          }}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="space-y-4">
+                  <div className="flex items-center gap-2 eyebrow">
+                    <Plug className="w-3.5 h-3.5" /> MCP SERVERS (JSON-RPC 2.0)
+                  </div>
+                  <form onSubmit={(e) => void handleCreateMcp(e)} className="grid grid-cols-1 md:grid-cols-12 gap-3 text-xs items-end">
+                    <input required value={mcpName} onChange={(e) => setMcpName(e.target.value)} placeholder="名称（如 filesystem）" className="md:col-span-3 hairline-input py-2" />
+                    <select value={mcpTransport} onChange={(e) => setMcpTransport(e.target.value as McpTransport)} className="md:col-span-2 hairline-input py-2 bg-transparent">
+                      <option value="STDIO" className="bg-[var(--bg-surface)]">STDIO 子进程</option>
+                      <option value="SSE" className="bg-[var(--bg-surface)]">HTTP / SSE</option>
+                    </select>
+                    {mcpTransport === 'STDIO' ? (
+                      <input required value={mcpCmd} onChange={(e) => setMcpCmd(e.target.value)} placeholder="启动命令及参数" className="md:col-span-5 hairline-input py-2 font-mono-code" />
+                    ) : (
+                      <input required value={mcpUrl} onChange={(e) => setMcpUrl(e.target.value)} placeholder="http://127.0.0.1:3001/mcp" className="md:col-span-5 hairline-input py-2 font-mono-code" />
+                    )}
+                    <button type="submit" className="tactile-btn md:col-span-2 rounded-xl py-2 font-medium bg-[var(--ink-primary)] text-[var(--bg-canvas)] cursor-pointer">
+                      添加 MCP
+                    </button>
+                  </form>
+                  <div className="divide-y divide-[var(--border-soft)]">
+                    {mcpServers.map((s) => (
+                      <div key={s.id} className="py-3 flex items-center justify-between text-xs">
+                        <div>
+                          <span className="font-medium text-[var(--ink-primary)]">{s.name}</span>
+                          <span className="ml-2 font-mono-code text-[11px] text-[var(--ink-muted)]">{s.transport} · {s.status}</span>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await api.syncMcpServer(s.id);
+                                await loadToolsAndSystem();
+                                onToast(`MCP「${s.name}」工具同步完成`, 'success');
+                              } catch (err) {
+                                onToast((err as Error).message, 'error');
+                              }
+                            }}
+                            className="text-[var(--accent)] hover:underline cursor-pointer font-medium"
+                          >
+                            发现工具
+                          </button>
+                          <button type="button" onClick={async () => { await api.deleteMcpServer(s.id); await loadToolsAndSystem(); }} className="text-[var(--ink-muted)] hover:text-[var(--crimson)] cursor-pointer">
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="space-y-4">
+                  <div className="flex items-center gap-2 eyebrow">
+                    <Terminal className="w-3.5 h-3.5" /> CUSTOM CLI ADAPTERS
+                  </div>
+                  <form onSubmit={(e) => void handleCreateCli(e)} className="grid grid-cols-1 md:grid-cols-12 gap-3 text-xs items-end">
+                    <input required value={cliName} onChange={(e) => setCliName(e.target.value)} placeholder="工具名（如 git_log）" className="md:col-span-3 hairline-input py-2 font-mono-code" />
+                    <input value={cliDesc} onChange={(e) => setCliDesc(e.target.value)} placeholder="用途说明" className="md:col-span-3 hairline-input py-2" />
+                    <input required value={cliTpl} onChange={(e) => setCliTpl(e.target.value)} placeholder="git log -n {{count}} --oneline" className="md:col-span-4 hairline-input py-2 font-mono-code" />
+                    <button type="submit" className="tactile-btn md:col-span-2 rounded-xl py-2 font-medium bg-[var(--ink-primary)] text-[var(--bg-canvas)] cursor-pointer">
+                      注册 CLI
+                    </button>
+                  </form>
+                  <div className="divide-y divide-[var(--border-soft)]">
+                    {cliTools.map((c) => (
+                      <div key={c.id} className="py-3 flex items-center justify-between text-xs">
+                        <div>
+                          <span className="font-mono-code font-medium text-[var(--ink-primary)]">{c.name}</span>
+                          <span className="ml-2 font-mono-code text-[11px] text-[var(--ink-muted)]">{c.commandTemplate}</span>
+                        </div>
+                        <button type="button" onClick={async () => { await api.deleteCliTool(c.id); await loadToolsAndSystem(); }} className="text-[var(--ink-muted)] hover:text-[var(--crimson)] cursor-pointer">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              </motion.div>
+            )}
+
+            {tab === 'system' && (
+              <motion.div
+                key="system"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.22, ease: EDITORIAL_EASE }}
+                className="space-y-9"
+              >
+                <div className="pb-6 border-b border-[var(--border-soft)] flex flex-wrap items-center justify-between gap-4">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-2 text-base font-serif-editorial font-medium text-[var(--ink-primary)]">
+                      <CheckCircle2 className="w-4 h-4 text-[var(--sage)]" />
+                      本地引擎状态：{health?.status ?? 'CHECKING'}
+                    </div>
+                    <div className="text-xs font-mono-code text-[var(--ink-muted)]">
+                      Java {health?.javaVersion ?? '21'} · {health?.embeddingEngine ?? 'bge-small-zh-v1.5-q'} · {health?.dataDir ?? '~/.a1ex'} · 累计 {totalTokens.toLocaleString()} tokens
                     </div>
                   </div>
-                ))}
-              </div>
-
-              {/* Custom CLI tools */}
-              <div className="rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-surface)] p-4 space-y-3">
-                <div className="flex items-center gap-2 text-xs font-semibold text-[var(--ink-primary)]">
-                  <Terminal className="w-4 h-4 text-[var(--accent)]" />
-                  自定义 CLI 工具适配
-                </div>
-                <form onSubmit={(e) => void handleCreateCli(e)} className="grid grid-cols-1 md:grid-cols-12 gap-2">
-                  <input required value={cliName} onChange={(e) => setCliName(e.target.value)} placeholder="工具名（如 git_log）" className="md:col-span-3 rounded-xl px-3 py-2 text-xs font-mono-code border border-[var(--border-soft)] bg-[var(--bg-canvas)]" />
-                  <input value={cliDesc} onChange={(e) => setCliDesc(e.target.value)} placeholder="用途说明" className="md:col-span-3 rounded-xl px-3 py-2 text-xs border border-[var(--border-soft)] bg-[var(--bg-canvas)]" />
-                  <input required value={cliTpl} onChange={(e) => setCliTpl(e.target.value)} placeholder="命令模板（如 git log -n {{count}} --oneline）" className="md:col-span-4 rounded-xl px-3 py-2 text-xs font-mono-code border border-[var(--border-soft)] bg-[var(--bg-canvas)]" />
-                  <button type="submit" className="md:col-span-2 rounded-xl py-2 text-xs font-medium bg-[var(--accent)] text-white cursor-pointer">
-                    注册 CLI
-                  </button>
-                </form>
-                {cliTools.map((c) => (
-                  <div key={c.id} className="rounded-xl p-3 border border-[var(--border-soft)] bg-[var(--bg-canvas)] flex items-center justify-between text-xs">
-                    <div>
-                      <span className="font-mono-code font-medium text-[var(--ink-primary)]">{c.name}</span>
-                      <span className="ml-2 font-mono-code text-[11px] text-[var(--ink-muted)]">{c.commandTemplate}</span>
-                    </div>
+                  <div className="flex items-center gap-2.5">
                     <button
                       type="button"
                       onClick={async () => {
-                        await api.deleteCliTool(c.id);
-                        await loadToolsAndSystem();
+                        try {
+                          const res = await api.exportBackup();
+                          onToast(`本地备份已导出至 ${res.path}`, 'success');
+                        } catch (err) {
+                          onToast((err as Error).message, 'error');
+                        }
                       }}
-                      className="text-[var(--ink-muted)] hover:text-[var(--crimson)] cursor-pointer"
+                      className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-medium border border-[var(--border-strong)] hover:bg-[var(--bg-surface)] cursor-pointer"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Download className="w-3.5 h-3.5" /> 导出本地备份
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!window.confirm('确认优雅关闭本地 A1ex 后端服务？')) return;
+                        try {
+                          await api.shutdown(health?.instanceId);
+                          onToast('正在执行 SQLite WAL 落盘并安全退出…', 'info');
+                        } catch {}
+                      }}
+                      className="tactile-btn inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-medium bg-[var(--crimson)] text-white cursor-pointer"
+                    >
+                      <Power className="w-3.5 h-3.5" /> 优雅退出
                     </button>
                   </div>
-                ))}
-              </div>
-            </div>
-          )}
+                </div>
 
-          {tab === 'system' && (
-            <div className="space-y-5">
-              {/* Health & actions */}
-              <div className="rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-surface)] p-5 flex flex-wrap items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2 text-sm font-semibold text-[var(--ink-primary)]">
-                    <CheckCircle2 className="w-4 h-4 text-[var(--sage)]" />
-                    A1ex 本地引擎运行状态：{health?.status ?? 'CHECKING'}
+                <section className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <span className="eyebrow">TOKEN TELEMETRY</span>
+                    <span className="text-[11px] font-mono-code text-[var(--ink-muted)]">
+                      Ctrl+K 命令面板 · Ctrl+Shift+M 瓷猫彩蛋
+                    </span>
                   </div>
-                  <div className="text-xs font-mono-code text-[var(--ink-muted)]">
-                    Java {health?.javaVersion ?? '21'} · 嵌入引擎 {health?.embeddingEngine ?? 'bge-small-zh-v1.5-q'} · 数据目录 {health?.dataDir ?? '~/.a1ex'} · 累计用量 {totalTokens.toLocaleString()} tokens
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      try {
-                        const res = await api.exportBackup();
-                        onToast(`本地备份已导出至 ${res.path}`, 'success');
-                      } catch (err) {
-                        onToast((err as Error).message, 'error');
-                      }
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-medium border border-[var(--border-strong)] bg-[var(--bg-canvas)] hover:bg-[var(--bg-surface-hover)] cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5" /> 导出本地备份
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      if (!window.confirm('确认优雅关闭本地 A1ex 后端服务？')) return;
-                      try {
-                        await api.shutdown();
-                        onToast('正在执行 SQLite WAL 落盘并安全退出…', 'info');
-                      } catch {
-                        // expected as server closes
-                      }
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-medium bg-[var(--crimson)] text-white hover:opacity-90 cursor-pointer"
-                  >
-                    <Power className="w-3.5 h-3.5" /> 优雅退出
-                  </button>
-                </div>
-              </div>
-
-              {/* Token usage visual bar chart + table */}
-              <div className="rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-surface)] p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-[var(--ink-primary)]">模型 Token 用量统计</span>
-                  <span className="text-[11px] font-mono-code text-[var(--ink-muted)]">
-                    快捷键 Ctrl+K 随时呼出命令面板
-                  </span>
-                </div>
-                {usage.length === 0 ? (
-                  <div className="py-5 text-center text-xs text-[var(--ink-muted)]">尚无模型调用记录</div>
-                ) : (
-                  <>
-                    <div className="flex items-end gap-2 h-24 pt-3 px-2 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-soft)]">
-                      {(() => {
-                        const recent = usage.slice(0, 12).reverse();
-                        const maxVal = Math.max(...recent.map((r) => r.promptTokens + r.completionTokens), 1);
-                        return recent.map((u, idx) => {
-                          const total = u.promptTokens + u.completionTokens;
-                          const pct = Math.max(8, Math.round((total / maxVal) * 100));
-                          return (
-                            <div key={`${u.day}-${idx}`} className="flex-1 flex flex-col items-center gap-1 h-full justify-end">
-                              <div
-                                title={`${u.day} · ${u.modelId}: ${total.toLocaleString()} tokens`}
-                                className="w-full max-w-[26px] rounded-t-md bg-[var(--accent)]/80 hover:bg-[var(--accent)] transition-all"
-                                style={{ height: `${pct}%` }}
-                              />
-                              <span className="text-[9.5px] font-mono-code text-[var(--ink-muted)] truncate max-w-full">
-                                {u.day.slice(5)}
-                              </span>
-                            </div>
-                          );
-                        });
-                      })()}
-                    </div>
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-xs">
-                        <thead>
-                          <tr className="text-left text-[var(--ink-muted)] border-b border-[var(--border-soft)]">
-                            <th className="py-2">日期</th>
-                            <th>供应商</th>
-                            <th>模型</th>
-                            <th className="text-right">输入 Token</th>
-                            <th className="text-right">输出 Token</th>
-                            <th className="text-right">预估费用</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[var(--border-soft)] font-mono-code">
-                          {usage.map((u, idx) => (
-                            <tr key={`${u.day}-${u.modelId}-${idx}`}>
-                              <td className="py-2">{u.day}</td>
-                              <td>{u.providerId}</td>
-                              <td>{u.modelId}</td>
-                              <td className="text-right">{u.promptTokens.toLocaleString()}</td>
-                              <td className="text-right">{u.completionTokens.toLocaleString()}</td>
-                              <td className="text-right">${Number(u.estimatedCostUsd ?? 0).toFixed(4)}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </>
-                )}
-              </div>
-
-              {/* Audit log */}
-              <div className="rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-surface)] p-4 space-y-2.5">
-                <div className="flex items-center gap-2 text-xs font-semibold text-[var(--ink-primary)]">
-                  <ShieldCheck className="w-4 h-4 text-[var(--sage)]" />
-                  安全与工具执行审计日志（自动脱敏）
-                </div>
-                <div className="max-h-64 overflow-y-auto divide-y divide-[var(--border-soft)] text-xs">
-                  {audit.length === 0 ? (
-                    <div className="py-5 text-center text-[var(--ink-muted)]">暂无审计记录</div>
+                  {usage.length === 0 ? (
+                    <div className="py-8 text-xs text-[var(--ink-muted)]">尚无模型调用记录</div>
                   ) : (
-                    audit.map((a) => (
-                      <div key={a.id} className="py-2 flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <span className="font-mono-code text-[var(--accent)] mr-2">[{a.category}]</span>
-                          <span className="font-medium text-[var(--ink-primary)]">{a.action}</span>
-                          {a.target && <span className="ml-1.5 text-[var(--ink-muted)] font-mono-code">{a.target}</span>}
-                        </div>
-                        <span className="text-[11px] font-mono-code text-[var(--ink-muted)] shrink-0">{a.outcome}</span>
+                    <>
+                      <div className="flex items-end gap-2.5 h-28 pt-4 pb-2 border-b border-[var(--border-soft)]">
+                        {(() => {
+                          const recent = usage.slice(0, 14).reverse();
+                          const maxVal = Math.max(...recent.map((r) => r.promptTokens + r.completionTokens), 1);
+                          return recent.map((u, idx) => {
+                            const total = u.promptTokens + u.completionTokens;
+                            const pct = Math.max(8, Math.round((total / maxVal) * 100));
+                            return (
+                              <div key={`${u.day}-${idx}`} className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end">
+                                <motion.div
+                                  initial={{ height: 0 }}
+                                  animate={{ height: `${pct}%` }}
+                                  transition={{ duration: 0.45, delay: idx * 0.03, ease: EDITORIAL_EASE }}
+                                  title={`${u.day} · ${u.modelId}: ${total.toLocaleString()} tokens`}
+                                  className="w-full max-w-[26px] rounded-t-sm bg-gradient-to-t from-[var(--accent)] to-[var(--brass)]"
+                                />
+                                <span className="text-[10px] font-mono-code text-[var(--ink-muted)]">{u.day.slice(5)}</span>
+                              </div>
+                            );
+                          });
+                        })()}
                       </div>
-                    ))
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs">
+                          <thead>
+                            <tr className="text-left text-[var(--ink-muted)] border-b border-[var(--border-strong)]">
+                              <th className="py-2.5">日期</th>
+                              <th>供应商</th>
+                              <th>模型</th>
+                              <th className="text-right">输入</th>
+                              <th className="text-right">输出</th>
+                              <th className="text-right">预估费用</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[var(--border-soft)] font-mono-code">
+                            {usage.map((u, idx) => (
+                              <tr key={`${u.day}-${u.modelId}-${idx}`}>
+                                <td className="py-2.5">{u.day}</td>
+                                <td>{u.providerId}</td>
+                                <td>{u.modelId}</td>
+                                <td className="text-right">{u.promptTokens.toLocaleString()}</td>
+                                <td className="text-right">{u.completionTokens.toLocaleString()}</td>
+                                <td className="text-right">${Number(u.estimatedCostUsd ?? 0).toFixed(4)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
                   )}
-                </div>
-              </div>
-            </div>
-          )}
+                </section>
+
+                <section className="space-y-3">
+                  <div className="flex items-center gap-2 eyebrow">
+                    <ShieldCheck className="w-3.5 h-3.5 text-[var(--sage)]" /> SECURITY AUDIT LEDGER
+                  </div>
+                  <div className="max-h-72 overflow-y-auto divide-y divide-[var(--border-soft)] border-t border-[var(--border-soft)] text-xs">
+                    {audit.length === 0 ? (
+                      <div className="py-8 text-[var(--ink-muted)]">暂无审计记录</div>
+                    ) : (
+                      audit.map((a) => (
+                        <div key={a.id} className="py-2.5 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="font-mono-code text-[var(--accent)] mr-2">[{a.category}]</span>
+                            <span className="font-medium text-[var(--ink-primary)]">{a.action}</span>
+                            {a.target && <span className="ml-1.5 text-[var(--ink-muted)] font-mono-code">{a.target}</span>}
+                          </div>
+                          <span className="text-[11px] font-mono-code text-[var(--ink-muted)] shrink-0">{a.outcome}</span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </section>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </div>
+
+      <AtelierDrawer open={customDrawerOpen} onClose={() => setCustomDrawerOpen(false)} eyebrow="CUSTOM RELAY" title="新增自定义供应商">
+        <form onSubmit={(e) => void handleCreateCustomProvider(e)} className="space-y-5 text-xs">
+          <input required value={customId} onChange={(e) => setCustomId(e.target.value)} placeholder="唯一 ID（如 my-relay）" className="w-full hairline-input py-2 font-mono-code" />
+          <input required value={customName} onChange={(e) => setCustomName(e.target.value)} placeholder="显示名称" className="w-full hairline-input py-2 text-sm" />
+          <input required value={customUrl} onChange={(e) => setCustomUrl(e.target.value)} placeholder="Base URL（如 https://relay.example.com/v1）" className="w-full hairline-input py-2 font-mono-code" />
+          <input required value={customModel} onChange={(e) => setCustomModel(e.target.value)} placeholder="默认模型 ID" className="w-full hairline-input py-2 font-mono-code" />
+          <select value={customAuth} onChange={(e) => setCustomAuth(e.target.value as AuthMode)} className="w-full hairline-input py-2 bg-transparent">
+            <option value="SUBSCRIPTION_PROXY" className="bg-[var(--bg-surface)]">订阅 / 中转代理</option>
+            <option value="API_KEY" className="bg-[var(--bg-surface)]">API Key</option>
+          </select>
+          <input type="password" value={customKey} onChange={(e) => setCustomKey(e.target.value)} placeholder="API Key / Token" className="w-full hairline-input py-2 font-mono-code" />
+          <button type="submit" className="tactile-btn w-full py-2.5 rounded-xl bg-[var(--ink-primary)] text-[var(--bg-canvas)] font-medium cursor-pointer">
+            加密保存并添加
+          </button>
+        </form>
+      </AtelierDrawer>
     </div>
   );
 };

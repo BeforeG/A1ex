@@ -1,11 +1,13 @@
 export type ProviderType = 'DEEPSEEK' | 'OLLAMA' | 'KIMI' | 'OPENAI' | 'CUSTOM';
 export type AuthMode = 'API_KEY' | 'SUBSCRIPTION_PROXY' | 'LOCAL_NONE';
 export type ApprovalPolicy = 'ASK_BEFORE_RUN' | 'AUTO_APPROVE_WORKSPACE' | 'DENY';
+export type RunApprovalPolicy = 'READ_ONLY' | 'ASK_BEFORE_RUN' | 'AUTO_APPROVE_WORKSPACE' | 'FULL_AUTO';
+export type ReasoningEffort = 'OFF' | 'LOW' | 'MEDIUM' | 'HIGH';
 export type MessageRole = 'SYSTEM' | 'USER' | 'ASSISTANT' | 'TOOL';
 export type MemoryLayer = 'EPISODIC' | 'SEMANTIC' | 'PROCEDURAL';
 export type TraitCategory = 'IDENTITY' | 'HABIT' | 'INTEREST' | 'WORK_STYLE' | 'GOAL' | 'PREFERENCE';
 export type ToolRiskLevel = 'READ_ONLY' | 'MUTATING' | 'COMMAND' | 'EXTERNAL';
-export type ApprovalStatus = 'PENDING' | 'APPROVED' | 'DENIED' | 'EXPIRED';
+export type ApprovalStatus = 'PENDING' | 'APPROVED' | 'DENIED' | 'EXPIRED' | 'CANCELLED';
 export type McpTransport = 'STDIO' | 'SSE';
 export type ScheduleType = 'CRON' | 'ONCE';
 
@@ -23,6 +25,8 @@ export interface ApiError {
 
 export interface SystemHealth {
   status: string;
+  service?: string;
+  instanceId?: string;
   version: string;
   javaVersion: string;
   dataDir: string;
@@ -98,6 +102,7 @@ export interface ModelProfile {
   supportsVision: boolean;
   compactionRatio: number;
   maxToolResultChars: number;
+  supportedReasoningEfforts?: ReasoningEffort[];
 }
 
 export interface Workspace {
@@ -130,15 +135,19 @@ export interface RagCitation {
   chunkIndex: number;
   score: number;
   snippet: string;
+  page?: number | null;
+  section?: string | null;
 }
 
 export interface ToolCallRecord {
   callId: string;
   toolName: string;
   argumentsJson: string;
+  riskLevel?: ToolRiskLevel | string;
   success: boolean;
   outputPreview: string;
   durationMs: number;
+  approvalWaitMs?: number;
 }
 
 export interface ChatMessage {
@@ -162,6 +171,8 @@ export interface Conversation {
   modelId: string;
   personaId: string | null;
   ragCollectionIds: string[];
+  approvalPolicy?: RunApprovalPolicy | null;
+  reasoningEffort?: ReasoningEffort | null;
   summaryText: string | null;
   summaryUpToMsgId: string | null;
   estimatedTokens: number;
@@ -197,6 +208,14 @@ export interface ToolApprovalRequest {
   note: string | null;
   createdAt: string;
   resolvedAt: string | null;
+}
+
+export interface ApprovalResolvedEvent {
+  approvalId: string;
+  runId: string;
+  conversationId: string;
+  status: ApprovalStatus;
+  resolvedAt: string;
 }
 
 export interface ToolView {
@@ -318,6 +337,8 @@ export interface RagSearchHit {
   rrfScore: number;
   vectorScore: number;
   lexicalScore: number;
+  page?: number | null;
+  section?: string | null;
 }
 
 export interface ScheduledTask {
@@ -335,7 +356,8 @@ export interface ScheduledTask {
   enabled: boolean;
   nextRunAt: string | null;
   lastRunAt: string | null;
-  lastStatus: string | null;
+  lastStatus?: string | null;
+  lastRunStatus?: string | null;
 }
 
 export interface Briefing {
@@ -376,6 +398,7 @@ export interface Plan {
   category: string;
   description: string | null;
   targetDate: string | null;
+  completedAt?: string | null;
   progress: number;
   items: PlanItem[];
   createdAt: string;
@@ -400,6 +423,7 @@ export interface PriceWatch {
   notes: string | null;
   lowestPrice?: number | null;
   latestPrice?: number | null;
+  targetReached?: boolean;
   snapshots: PriceSnapshot[];
   createdAt: string;
 }
@@ -436,4 +460,52 @@ export interface PlanStep {
 export interface StreamEventPayload {
   event: string;
   data: Record<string, unknown>;
+}
+
+export interface ConversationErrorBanner {
+  runId: string;
+  code: string;
+  message: string;
+  stage?: string;
+  httpStatus?: number | null;
+  retryable?: boolean;
+  userContent: string;
+  hadToolMutation?: boolean;
+}
+
+export interface LiveApprovalPrompt {
+  approvalId: string;
+  runId: string;
+  callId: string;
+  toolName: string;
+  summary: string;
+  argumentsJson: string;
+  riskLevel: string;
+  resolved?: ApprovalStatus;
+}
+
+export interface LiveTurnState {
+  conversationId: string;
+  runId: string | null;
+  userContent: string;
+  thinking: string;
+  content: string;
+  effectiveApprovalPolicy?: RunApprovalPolicy | null;
+  effectiveReasoningEffort?: ReasoningEffort | null;
+  tools: Array<ToolCallRecord & { pending?: boolean; riskLevel?: string }>;
+  approvals: LiveApprovalPrompt[];
+  planSteps: PlanStep[];
+  citations: RagCitation[];
+  extractedMemories: Array<{ layer: string; content: string }>;
+  errorBanner?: { code: string; message: string; stage?: string; httpStatus?: number | null; retryable?: boolean } | null;
+}
+
+export interface ChatDraftConfig {
+  providerId: string | null;
+  modelId: string | null;
+  workspaceId: string | null;
+  personaId: string | null;
+  ragCollectionIds: string[];
+  approvalPolicy: RunApprovalPolicy | null;
+  reasoningEffort: ReasoningEffort | null;
 }

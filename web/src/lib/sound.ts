@@ -41,13 +41,19 @@ class SoundEngine {
     return this.ctx;
   }
 
-  private playTone(freq: number, delay: number, duration: number, peakGain = 0.055): void {
+  private playTone(
+    freq: number,
+    delay: number,
+    duration: number,
+    peakGain = 0.055,
+    type: OscillatorType = 'sine',
+  ): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime + delay;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = 'sine';
+    osc.type = type;
     osc.frequency.setValueAtTime(freq, now);
     gain.gain.setValueAtTime(0.0001, now);
     gain.gain.exponentialRampToValueAtTime(peakGain, now + 0.014);
@@ -59,7 +65,7 @@ class SoundEngine {
   }
 
   playSoftTick(): void {
-    this.playTone(528, 0, 0.09, 0.025);
+    this.playTone(528, 0, 0.085, 0.024);
   }
 
   playApprovalChime(): void {
@@ -77,6 +83,20 @@ class SoundEngine {
     this.playTone(523.25, 0, 0.26, 0.055);
     this.playTone(659.25, 0.14, 0.28, 0.055);
     this.playTone(783.99, 0.28, 0.42, 0.05);
+  }
+
+  playStampChime(): void {
+    // Tactile warm wooden seal stamp chord
+    this.playTone(261.63, 0, 0.26, 0.045, 'triangle');
+    this.playTone(392.0, 0.06, 0.32, 0.038, 'sine');
+    this.playTone(523.25, 0.13, 0.42, 0.032, 'sine');
+  }
+
+  playPurrChime(): void {
+    // Playful ascending kalimba notes for the Kyoto Ceramic Cat Easter egg
+    this.playTone(587.33, 0, 0.14, 0.036);
+    this.playTone(739.99, 0.09, 0.16, 0.038);
+    this.playTone(880.0, 0.18, 0.28, 0.034);
   }
 }
 

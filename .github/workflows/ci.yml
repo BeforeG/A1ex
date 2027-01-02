@@ -65,4 +65,5 @@ jobs:
         run: |
           jar tf a1ex-server/target/a1ex-server-1.0.0.jar | grep -q "BOOT-INF/classes/static/index.html"
           jar tf a1ex-server/target/a1ex-server-1.0.0.jar | grep -q "BOOT-INF/classes/static/a1ex-mark.png"
-          echo "Verified React SPA + brand emblem bundled inside executable Fat JAR!"
+          jar tf a1ex-server/target/a1ex-server-1.0.0.jar | grep -q "BOOT-INF/classes/static/art/a1ex-companion.jpg"
+          echo "Verified React SPA + brand emblem + editorial art pack bundled inside executable Fat JAR!"

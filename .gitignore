@@ -37,6 +37,9 @@ data/
 secrets.json
 *.key
 
+# Local desktop binary (compiled via scripts/build-desktop.ps1)
+A1ex.exe
+
 # Office temporary lock files & OS noise
 ~$*.docx
 ~$*.xlsx

@@ -26,6 +26,8 @@ import type {
   RagCollection,
   RagDocument,
   RagSearchHit,
+  ReasoningEffort,
+  RunApprovalPolicy,
   ScheduledTask,
   StreamEventPayload,
   SystemHealth,
@@ -40,6 +42,39 @@ import type {
 
 const BASE = '/api/v1';
 
+export class ApiRequestError extends Error {
+  status: number;
+  code?: string;
+  details?: Record<string, unknown>;
+
+  constructor(message: string, status: number, code?: string, details?: Record<string, unknown>) {
+    super(message);
+    this.name = 'ApiRequestError';
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+async function parseError(res: Response): Promise<ApiRequestError> {
+  let message = `HTTP ${res.status}`;
+  let code: string | undefined;
+  let details: Record<string, unknown> | undefined;
+  try {
+    const err = (await res.json()) as {
+      message?: string;
+      code?: string;
+      details?: Record<string, unknown>;
+    };
+    if (err?.message) message = err.message;
+    if (err?.code) code = err.code;
+    if (err?.details) details = err.details;
+  } catch {
+    // ignore parse error
+  }
+  return new ApiRequestError(message, res.status, code, details);
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     ...init,
@@ -49,14 +84,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     },
   });
   if (!res.ok) {
-    let message = `HTTP ${res.status}`;
-    try {
-      const err = (await res.json()) as { message?: string };
-      if (err?.message) message = err.message;
-    } catch {
-      // ignore parse error
-    }
-    throw new Error(message);
+    throw await parseError(res);
   }
   if (res.status === 204 || res.status === 202) {
     const text = await res.text();
@@ -72,7 +100,11 @@ export const api = {
   usage: () => request<ItemsResponse<UsageStat>>('/system/usage'),
   audit: (limit = 60) => request<ItemsResponse<AuditLogEntry>>(`/system/audit?limit=${limit}`),
   exportBackup: () => request<{ path: string }>('/system/export', { method: 'POST' }),
-  shutdown: () => request<{ status: string }>('/system/shutdown', { method: 'POST' }),
+  shutdown: (instanceId?: string) =>
+    request<{ status: string }>('/system/shutdown', {
+      method: 'POST',
+      headers: instanceId ? { 'X-A1ex-Instance-Id': instanceId } : undefined,
+    }),
 
   // Providers & Models
   listProviders: () => request<ItemsResponse<ProviderView>>('/providers'),
@@ -128,6 +160,8 @@ export const api = {
     modelId?: string;
     personaId?: string | null;
     ragCollectionIds?: string[];
+    approvalPolicy?: RunApprovalPolicy | null;
+    reasoningEffort?: ReasoningEffort | null;
   }) => request<Conversation>('/conversations', { method: 'POST', body: JSON.stringify(body) }),
   getConversation: (id: string) => request<ConversationDetail>(`/conversations/${encodeURIComponent(id)}`),
   patchConversation: (id: string, body: Record<string, unknown>) =>
@@ -150,9 +184,13 @@ export const api = {
       planMode?: boolean;
       enableTools?: boolean;
       enableRag?: boolean;
+      approvalPolicy?: RunApprovalPolicy | null;
+      reasoningEffort?: ReasoningEffort | null;
+      clientRequestId?: string;
     },
     onEvent: (ev: StreamEventPayload) => void,
     signal?: AbortSignal,
+    onRunId?: (runId: string) => void,
   ): Promise<void> {
     const res = await fetch(`${BASE}/conversations/${encodeURIComponent(conversationId)}/messages/stream`, {
       method: 'POST',
@@ -161,45 +199,74 @@ export const api = {
       signal,
     });
     if (!res.ok) {
-      let msg = `HTTP ${res.status}`;
-      try {
-        const err = (await res.json()) as { message?: string };
-        if (err?.message) msg = err.message;
-      } catch {
-        // ignore
-      }
-      throw new Error(msg);
+      throw await parseError(res);
+    }
+    const headerRunId = res.headers.get('X-Run-Id');
+    if (headerRunId && onRunId) {
+      onRunId(headerRunId);
     }
     const reader = res.body?.getReader();
     if (!reader) return;
     const decoder = new TextDecoder('utf-8');
     let buffer = '';
+    let pendingCarriageReturn = false;
+    let sawTerminal = false;
 
     const flushFrame = (frame: string) => {
-      const lines = frame.split(/\r?\n/);
+      const lines = frame.split('\n');
       let eventName = 'message';
       const dataLines: string[] = [];
       for (const line of lines) {
+        if (!line || line.startsWith(':')) continue; // SSE heartbeat comment or empty line
         if (line.startsWith('event:')) {
           eventName = line.slice(6).trim();
         } else if (line.startsWith('data:')) {
-          dataLines.push(line.slice(5).trimStart());
+          const val = line.slice(5);
+          dataLines.push(val.startsWith(' ') ? val.slice(1) : val);
         }
       }
       if (dataLines.length === 0) return;
-      const raw = dataLines.join('\n');
-      try {
-        const parsed = JSON.parse(raw) as Record<string, unknown>;
-        onEvent({ event: eventName, data: parsed });
-      } catch {
-        onEvent({ event: eventName, data: { raw } });
+      if (eventName === 'done' || eventName === 'error') {
+        sawTerminal = true;
       }
+      const raw = dataLines.join('\n');
+      let parsed: Record<string, unknown>;
+      try {
+        parsed = JSON.parse(raw) as Record<string, unknown>;
+      } catch {
+        parsed = { raw };
+      }
+      // Keep onEvent outside JSON.parse's catch so consumer errors are never masked as raw payloads
+      onEvent({ event: eventName, data: parsed });
+    };
+
+    const appendNormalized = (chunkText: string) => {
+      let text = chunkText;
+      if (pendingCarriageReturn) {
+        pendingCarriageReturn = false;
+        if (text.startsWith('\n')) {
+          text = text.slice(1);
+        }
+        buffer += '\n';
+      }
+      if (text.endsWith('\r')) {
+        pendingCarriageReturn = true;
+        text = text.slice(0, -1);
+      }
+      buffer += text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
     };
 
     while (true) {
       const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
+      if (done) {
+        appendNormalized(decoder.decode());
+        if (pendingCarriageReturn) {
+          pendingCarriageReturn = false;
+          buffer += '\n';
+        }
+        break;
+      }
+      appendNormalized(decoder.decode(value, { stream: true }));
       let idx = buffer.indexOf('\n\n');
       while (idx !== -1) {
         const frame = buffer.slice(0, idx);
@@ -209,6 +276,9 @@ export const api = {
       }
     }
     if (buffer.trim()) flushFrame(buffer);
+    if (!sawTerminal && !signal?.aborted) {
+      throw new ApiRequestError('模型流式响应在完成前提前中断，请检查服务或网络状态', 0, 'STREAM_TRUNCATED');
+    }
   },
 
   // Approvals
