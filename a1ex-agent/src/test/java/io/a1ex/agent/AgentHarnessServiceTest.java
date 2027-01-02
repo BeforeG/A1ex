@@ -2,6 +2,8 @@ package io.a1ex.agent;
 
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.data.message.*;
+import io.a1ex.common.error.A1exException;
+import io.a1ex.common.error.ErrorCode;
 import io.a1ex.common.event.AgentStreamEvent;
 import io.a1ex.common.event.AgentStreamEvent.*;
 import io.a1ex.common.model.*;
@@ -55,11 +57,15 @@ class AgentHarnessServiceTest {
         db.close();
     }
 
-    String run(LlmClient client, boolean plan) {
+    void initialize(LlmClient client) {
         var ctx = new AdaptiveContextManager(chats, messages, providers, new PersonaRepository(db),
                 new WorkspaceRepository(db), new ModelProfileRegistry(), client, paths);
         agent = new AgentHarnessService(db, ctx, client, tools, new ToolPolicyEngine(), gate,
-                new AgentHarnessService.Hooks(RagContextHook.NONE, MemoryContextHook.NONE, PostTurnMemoryHook.NONE), 3);
+                new AgentHarnessService.Hooks(RagContextHook.NONE, MemoryContextHook.NONE, PostTurnMemoryHook.NONE), 3, 12);
+    }
+
+    String run(LlmClient client, boolean plan) {
+        initialize(client);
         return agent.runTurn("c", new AgentHarnessService.Turn("go", List.of(), plan, true, true), event -> {
             events.add(event);
             if (event instanceof ApprovalRequired approval) pending.add(approval);
@@ -114,6 +120,44 @@ class AgentHarnessServiceTest {
         assertThat(agent.cancelRun(id)).isFalse();
     }
 
+    @Test void closeCancelsPendingAndRejectsNewTurnsBeforeLookingUpTheConversation() throws Exception {
+        run((r, t, h) -> writeRequest(), false);
+        assertThat(pending.poll(3, TimeUnit.SECONDS)).isNotNull();
+        agent.close();
+        agent.close();
+        assertThat(gate.pending()).isEmpty();
+        assertThat(agent.busy("c")).isFalse();
+        assertThat(done.getCount()).isZero();
+        var late = new AgentHarnessService.Turn("late", List.of(), false, true, true);
+        assertThatThrownBy(() -> agent.runTurn("missing", late, events::add, () -> {}))
+                .isInstanceOfSatisfying(A1exException.class,
+                        e -> assertThat(e.code()).isEqualTo(ErrorCode.SERVICE_UNAVAILABLE));
+    }
+
+    @Test void staleDisconnectCannotCancelNextRunWithSameClientId() throws Exception {
+        initialize((r, t, h) -> writeRequest());
+        var turn = new AgentHarnessService.Turn("go", List.of(), false, true, true, null, null, "repeat");
+        var disconnect = new CompletableFuture<Runnable>();
+        agent.runTurn("c", turn, events::add, done::countDown, (id, stop) -> {
+            disconnect.complete(stop);
+            stop.run(); // Even before the virtual thread starts, cancellation must take effect.
+        }, () -> {});
+        assertThat(done.await(3, TimeUnit.SECONDS)).isTrue();
+        assertThat(messages.list()).isEmpty();
+        assertThat(events.getLast()).isInstanceOfSatisfying(ErrorEvent.class, e -> assertThat(e.code()).isEqualTo("CANCELLED"));
+        var finished = new CountDownLatch(1);
+        agent.runTurn("c", turn, event -> {
+            if (event instanceof ApprovalRequired approval) pending.add(approval);
+        }, finished::countDown);
+        var approval = pending.poll(3, TimeUnit.SECONDS);
+        assertThat(approval).isNotNull();
+        disconnect.get(1, TimeUnit.SECONDS).run();
+        assertThat(gate.pending()).extracting(ToolApprovalRequest::id).containsExactly(approval.approvalId());
+        assertThat(agent.cancelRun("repeat")).isTrue();
+        assertThat(finished.await(3, TimeUnit.SECONDS)).isTrue();
+        assertThat(gate.pending()).isEmpty();
+    }
+
     @Test void interruptStopsStreamingClient() throws Exception {
         var started = new CountDownLatch(1);
         String id = run((r, t, h) -> {
@@ -145,6 +189,54 @@ class AgentHarnessServiceTest {
         assertThat(done.await(3, TimeUnit.SECONDS)).isTrue();
         assertThat(events).extracting(AgentStreamEvent::eventName).containsExactly("run_started", "context_compacted", "token", "done");
         assertThat(chats.find("c").orElseThrow().summaryUpToMsgId()).isEqualTo("old1");
+    }
+
+    @Test void modelFailureCannotExposeRawPayload() throws Exception {
+        run((r, t, h) -> { throw new dev.langchain4j.exception.HttpException(401, "sk-private private-body"); }, false);
+        assertThat(done.await(3, TimeUnit.SECONDS)).isTrue();
+        assertThat(events.getLast()).isInstanceOfSatisfying(ErrorEvent.class, error -> {
+            assertThat(error.stage()).isEqualTo(Stage.LLM);
+            assertThat(error.httpStatus()).isEqualTo(401);
+            assertThat(error.retryable()).isFalse();
+            assertThat(error.message()).contains("密钥").doesNotContain("private");
+        });
+    }
+
+    @Test void unknownToolGetsOneSafeCorrection() throws Exception {
+        var attempts = new AtomicInteger();
+        run((r, t, h) -> {
+            if (attempts.getAndIncrement() == 0) {
+                return new LlmClient.Result(AiMessage.from(List.of(ToolExecutionRequest.builder()
+                        .id("invalid").name("unknown").arguments("{}").build())), 5, 2);
+            }
+            var reply = (ToolExecutionResultMessage) r.messages().getLast();
+            assertThat(reply.id()).isEqualTo("invalid");
+            assertThat(reply.text()).contains("工具不可用");
+            return new LlmClient.Result(AiMessage.from("ok"), 2, 1);
+        }, false);
+        assertThat(done.await(3, TimeUnit.SECONDS)).isTrue();
+        assertThat(events.getLast()).isInstanceOf(Done.class);
+        assertThat(messages.list().getLast().toolCalls().getFirst().success()).isFalse();
+    }
+
+    @Test void invalidToolParametersCannotRetryIndefinitely() throws Exception {
+        run((r, t, h) -> new LlmClient.Result(AiMessage.from(List.of(ToolExecutionRequest.builder()
+                .id("invalid").name("read_file").arguments("{}").build())), 5, 2), false);
+        assertThat(done.await(3, TimeUnit.SECONDS)).isTrue();
+        assertThat(events.stream().filter(ToolCallResult.class::isInstance)).hasSize(2);
+        assertThat(events.getLast()).isInstanceOfSatisfying(ErrorEvent.class, e -> {
+            assertThat(e.code()).isEqualTo("TOOL_INVALID");
+            assertThat(e.stage()).isEqualTo(Stage.TOOL);
+        });
+    }
+
+    @Test void oneBatchHasIndependentToolLimit() throws Exception {
+        var many = java.util.stream.IntStream.range(0, 13).mapToObj(i -> ToolExecutionRequest.builder()
+                .id("call" + i).name("current_time").arguments("{}").build()).toList();
+        run((r, t, h) -> new LlmClient.Result(AiMessage.from(many), 2, 4), false);
+        assertThat(done.await(3, TimeUnit.SECONDS)).isTrue();
+        assertThat(events.getLast()).isInstanceOfSatisfying(ErrorEvent.class,
+                e -> assertThat(e.code()).isEqualTo("TOOL_LIMIT"));
     }
 
     @Test void repeatedCallsTerminateAtStepLimit() throws Exception {

@@ -21,7 +21,7 @@ public class ApprovalController {
 
     @GetMapping("/pending")
     Items<ToolApprovalRequest> pending() {
-        return new Items<>(approvals.pending());
+        return new Items<>(gate.pending());
     }
 
     @PostMapping("/{id}/decision")

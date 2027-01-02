@@ -3,24 +3,24 @@ package io.a1ex.server.api;
 import io.a1ex.agent.*;
 import io.a1ex.common.error.ResourceNotFoundException;
 import io.a1ex.common.model.*;
+import io.a1ex.server.service.SseStreams;
 import io.a1ex.storage.repo.BriefingRepository;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 
 @RestController
 @RequestMapping("/api/v1")
 public class SchedulerController {
     private final ProactiveSchedulerService scheduler;
     private final BriefingRepository briefings;
-    private final NotificationBus notifications;
+    private final SseStreams streams;
 
-    public SchedulerController(ProactiveSchedulerService scheduler, BriefingRepository briefings, NotificationBus notifications) {
+    public SchedulerController(ProactiveSchedulerService scheduler, BriefingRepository briefings, SseStreams streams) {
         this.scheduler = scheduler;
         this.briefings = briefings;
-        this.notifications = notifications;
+        this.streams = streams;
     }
 
     @GetMapping("/schedules")
@@ -64,18 +64,6 @@ public class SchedulerController {
 
     @GetMapping(value = "/events/notifications", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     SseEmitter events() throws IOException {
-        var emitter = new SseEmitter(1800000L);
-        var unsubscribe = notifications.subscribe((event, data) -> {
-            try {
-                emitter.send(SseEmitter.event().name(event).data(data, MediaType.APPLICATION_JSON));
-            } catch (IOException error) {
-                throw new UncheckedIOException(error);
-            }
-        });
-        emitter.onCompletion(unsubscribe);
-        emitter.onTimeout(unsubscribe);
-        emitter.onError(error -> unsubscribe.run());
-        emitter.send(SseEmitter.event().comment("connected"));
-        return emitter;
+        return streams.notifications();
     }
 }

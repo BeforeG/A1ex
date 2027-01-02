@@ -7,7 +7,8 @@ import java.util.List;
 public final class SchemaMigrator {
     private static final List<String> MIGRATIONS = List.of(
             "V1__core_tables.sql", "V2__rag_memory_identity.sql", "V3__scheduler_mcp_life.sql",
-            "V4__tool_registry.sql", "V5__knowledge_and_life.sql", "V6__snapshots_and_approvals.sql");
+            "V4__tool_registry.sql", "V5__knowledge_and_life.sql", "V6__snapshots_and_approvals.sql",
+            "V7__conversation_controls.sql");
     private final SqliteDatabase db;
 
     public SchemaMigrator(SqliteDatabase db) {
@@ -30,6 +31,8 @@ public final class SchemaMigrator {
                     }
                     statement.execute("PRAGMA user_version = " + ++version);
                 }
+                // Run on every startup, including databases already at V7.
+                statement.executeUpdate("UPDATE conversations SET approval_policy='ASK_BEFORE_RUN' WHERE approval_policy='FULL_AUTO'");
             }
             return null;
         }));

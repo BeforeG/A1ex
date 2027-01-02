@@ -35,10 +35,12 @@ public class AgentConfig {
     }
 
     @Bean @DependsOn("schemaMigrator")
-    ToolRegistry toolRegistry(SqliteDatabase db, CliToolRepository cli, FileSnapshotManager files, LifeSecretaryService life) {
+    ToolRegistry toolRegistry(SqliteDatabase db, CliToolRepository cli, FileSnapshotManager files,
+                              LifeSecretaryService life, ProactiveSchedulerService scheduler) {
         var registry = new ToolRegistry(new ToolSettingsRepository(db));
         BuiltinTools.register(registry, files);
         LifeTools.register(registry, life);
+        registry.register(new ScheduleTool(scheduler));
         cli.list().forEach(config -> registry.register(new CliToolAdapter(config)));
         return registry;
     }
@@ -49,15 +51,18 @@ public class AgentConfig {
     }
 
     @Bean @DependsOn("schemaMigrator")
-    ApprovalGate approvalGate(ToolApprovalRepository repo, @Value("${a1ex.approval-timeout:120s}") Duration timeout) {
-        return new ApprovalGate(repo, timeout);
+    ApprovalGate approvalGate(ToolApprovalRepository repo, NotificationBus bus,
+                              @Value("${a1ex.approval-timeout:120s}") Duration timeout,
+                              @Value("${a1ex.approval-heartbeat:10s}") Duration heartbeat) {
+        return new ApprovalGate(repo, timeout, heartbeat, bus::publish);
     }
 
     @Bean
     AgentHarnessService agentHarnessService(SqliteDatabase db, AdaptiveContextManager ctx, LlmClient llm,
             ToolRegistry registry, ToolPolicyEngine policy, ApprovalGate gate, RagContextHook rag,
-            MemoryContextHook memory, PostTurnMemoryHook post, @Value("${a1ex.max-steps:12}") int steps) {
+            MemoryContextHook memory, PostTurnMemoryHook post, @Value("${a1ex.max-steps:12}") int steps,
+            @Value("${a1ex.max-tool-calls:24}") int maxCalls) {
         return new AgentHarnessService(db, ctx, llm, registry, policy, gate,
-                new AgentHarnessService.Hooks(rag, memory, post), steps);
+                new AgentHarnessService.Hooks(rag, memory, post), steps, maxCalls);
     }
 }

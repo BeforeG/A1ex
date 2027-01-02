@@ -53,6 +53,15 @@ public final class ProactiveSchedulerService implements AutoCloseable {
         }, interval.toMillis(), interval.toMillis(), TimeUnit.MILLISECONDS);
     }
 
+    public String zoneId() { return clock.getZone().getId(); }
+
+    private static String normalizeCron(String value) {
+        if (value == null) throw new ValidationException("Missing cron expression");
+        String[] fields = value.strip().split("\\s+");
+        if (fields.length != 5 && fields.length != 6) throw new ValidationException("Expected five or six cron fields");
+        return (fields.length == 5 ? "0 " : "") + String.join(" ", fields);
+    }
+
     private Instant nextCron(String expression, Instant now) {
         try {
             var next = CronExpression.parse(expression).next(now.atZone(clock.getZone()));
@@ -60,10 +69,10 @@ public final class ProactiveSchedulerService implements AutoCloseable {
         } catch (IllegalArgumentException ignored) {
             // Keep the validation error independent of the parser implementation.
         }
-        throw new ValidationException("Expected a valid six-field cron expression");
+        throw new ValidationException("Expected a valid five- or six-field cron expression");
     }
 
-    private ScheduledTask find(String id) {
+    public ScheduledTask find(String id) {
         return tasks.find(id).orElseThrow(() -> new ResourceNotFoundException("Schedule not found"));
     }
 
@@ -76,7 +85,7 @@ public final class ProactiveSchedulerService implements AutoCloseable {
                 null, true, true, null, null, null) : find(id);
         if (active.contains(old.id())) throw new A1exException(ErrorCode.CONFLICT, "Task running");
         var type = or(input.scheduleType(), old.scheduleType());
-        String cron = type == ScheduleType.CRON ? or(input.cronExpression(), old.cronExpression()) : null;
+        String cron = type == ScheduleType.CRON ? normalizeCron(or(input.cronExpression(), old.cronExpression())) : null;
         Instant once = type == ScheduleType.ONCE ? or(input.runAt(), old.runAt()) : null;
         String name = or(input.name(), old.name());
         String prompt = or(input.prompt(), old.prompt());
@@ -147,11 +156,11 @@ public final class ProactiveSchedulerService implements AutoCloseable {
 
     private Briefing execute(ScheduledTask task, boolean scheduled) {
         try {
-            String text = composer.compose(task, LocalDate.now(clock));
+            var composition = composer.compose(task, LocalDate.now(clock), clock.getZone());
             var now = clock.instant();
-            var card = new Briefing(Ids.next(), task.id(), task.name(), "MUSE", text, true, false, now);
+            var card = new Briefing(Ids.next(), task.id(), task.name(), "MUSE", composition.text(), true, false, now);
             db.transaction(() -> {
-                tasks.save(after(task, now, scheduled, "SUCCESS"));
+                tasks.save(after(task, now, scheduled, composition.fallback() ? "LOCAL_FALLBACK" : "SUCCESS"));
                 if (task.deliverBriefing() || !scheduled) briefings.save(card);
                 return null;
             });

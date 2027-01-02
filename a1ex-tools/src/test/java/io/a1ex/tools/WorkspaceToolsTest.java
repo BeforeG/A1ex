@@ -84,16 +84,46 @@ class WorkspaceToolsTest {
         assertThat(copy.view("read_file").enabled()).isFalse();
     }
 
+    @Test void modesRespectActionRiskAndExplicitDenials() {
+        var policy = new ToolPolicyEngine();
+        var read = new ToolContext("c", "r", context.workspace(), RunApprovalPolicy.READ_ONLY);
+        var auto = new ToolContext("c", "r", context.workspace(), RunApprovalPolicy.FULL_AUTO);
+        var filesOnly = new ToolContext("c", "r", context.workspace(), RunApprovalPolicy.AUTO_APPROVE_WORKSPACE);
+        var schedule = new ToolRegistry.View("manage_schedule", "x", "scheduler", ToolRiskLevel.MUTATING, null, Map.of(), true);
+        var create = Map.<String, Object>of("action", "create");
+        assertThat(policy.decide(read, schedule, Map.of("action", "list"))).isEqualTo(ToolPolicyEngine.Action.ALLOW);
+        assertThat(policy.decide(read, schedule, create)).isEqualTo(ToolPolicyEngine.Action.DENY);
+        assertThat(policy.decide(filesOnly, schedule, create)).isEqualTo(ToolPolicyEngine.Action.ASK);
+        assertThat(policy.decide(auto, schedule, create)).isEqualTo(ToolPolicyEngine.Action.ALLOW);
+        assertThat(policy.decide(auto, schedule, Map.of("action", "delete"))).isEqualTo(ToolPolicyEngine.Action.ASK);
+        assertThat(policy.decide(auto, schedule, Map.of("action", "run_now"))).isEqualTo(ToolPolicyEngine.Action.ASK);
+        var task = Map.<String, Object>of("action", "update", "taskId", "one");
+        policy.remember(context, schedule, task);
+        assertThat(policy.decide(context, schedule, Map.of("action", "update", "taskId", "one", "name", "new")))
+                .isEqualTo(ToolPolicyEngine.Action.ALLOW);
+        assertThat(policy.decide(context, schedule, Map.of("action", "update", "taskId", "two")))
+                .isEqualTo(ToolPolicyEngine.Action.ASK);
+        assertThat(policy.decide(read, schedule, task)).isEqualTo(ToolPolicyEngine.Action.DENY);
+        for (var name : List.of("run_workspace_command", "fetch_web_page")) {
+            policy.remember(auto, tools.view(name), Map.of());
+            assertThat(policy.decide(auto, tools.view(name), Map.of())).isEqualTo(ToolPolicyEngine.Action.ASK);
+        }
+        var denied = tools.configure("read_file", true, null, ApprovalPolicy.DENY);
+        assertThat(policy.decide(auto, denied, Map.of())).isEqualTo(ToolPolicyEngine.Action.DENY);
+    }
+
     @Test void policyScopesRememberedGrantsToExactOperation() {
         var policy = new ToolPolicyEngine();
         var write = tools.view("write_file");
-        assertThat(policy.decide(context, write, "x")).isEqualTo(ToolPolicyEngine.Action.ASK);
-        policy.remember(context, write, "x");
-        assertThat(policy.decide(context, write, "x")).isEqualTo(ToolPolicyEngine.Action.ALLOW);
-        assertThat(policy.decide(context, write, "y")).isEqualTo(ToolPolicyEngine.Action.ASK);
+        assertThat(policy.decide(context, write, Map.of("path", "x"))).isEqualTo(ToolPolicyEngine.Action.ASK);
+        policy.remember(context, write, Map.of("path", "x"));
+        assertThat(policy.decide(context, write, Map.of("path", "x"))).isEqualTo(ToolPolicyEngine.Action.ALLOW);
+        assertThat(policy.decide(context, write, Map.of("path", "./x", "content", "different")))
+                .isEqualTo(ToolPolicyEngine.Action.ALLOW);
+        assertThat(policy.decide(context, write, Map.of("path", "y"))).isEqualTo(ToolPolicyEngine.Action.ASK);
         var auto = new ToolContext("other", "r", new Workspace("w", "name", root.toString(), null, ApprovalPolicy.AUTO_APPROVE_WORKSPACE, null));
-        assertThat(policy.decide(auto, write, "x")).isEqualTo(ToolPolicyEngine.Action.ALLOW);
-        assertThat(policy.decide(auto, tools.view("run_workspace_command"), "x")).isEqualTo(ToolPolicyEngine.Action.ASK);
+        assertThat(policy.decide(auto, write, Map.of("path", "x"))).isEqualTo(ToolPolicyEngine.Action.ALLOW);
+        assertThat(policy.decide(auto, tools.view("run_workspace_command"), Map.of("command", "x"))).isEqualTo(ToolPolicyEngine.Action.ASK);
         assertThatThrownBy(() -> tools.configure("run_workspace_command", true, ToolRiskLevel.MUTATING, null))
                 .isInstanceOf(ValidationException.class);
     }

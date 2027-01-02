@@ -33,7 +33,7 @@ class SchemaMigratorTest extends DatabaseTest {
         assertThat(providers.findDefault()).contains(config);
         assertThat(personas.list()).hasSize(4).allMatch(p -> p.builtIn() && p.agentMarkdown().contains("AGENT"));
         db.withConnection(c -> {
-            assertThat(scalar(c, "PRAGMA user_version")).isEqualTo("6");
+            assertThat(scalar(c, "PRAGMA user_version")).isEqualTo("7");
             assertThat(scalar(c, "PRAGMA integrity_check")).isEqualTo("ok");
             assertThat(scalar(c, "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='rag_chunks_fts'"))
                     .isEqualTo("1");
@@ -43,6 +43,22 @@ class SchemaMigratorTest extends DatabaseTest {
         db.close();
         try (var reopened = new SqliteDatabase(new DataDirectoryLayout(root))) {
             assertThat(new io.a1ex.storage.repo.ProviderRepository(reopened).findDefault()).contains(config);
+        }
+    }
+
+    @Test
+    void fullAutoResetsOnReopenWithoutLosingReasoningSettings() {
+        var repo = new io.a1ex.storage.repo.ConversationRepository(db);
+        var chat = new Conversation("c", "test", null, "deepseek", "deepseek-flash", null, null, null, null,
+                0, 0, false, NOW, NOW, RunApprovalPolicy.FULL_AUTO, ReasoningEffort.LOW);
+        repo.save(chat);
+        assertThat(repo.find("c")).contains(chat);
+        db.close();
+        try (var reopened = new SqliteDatabase(new DataDirectoryLayout(root))) {
+            new SchemaMigrator(reopened).migrate();
+            var restored = new io.a1ex.storage.repo.ConversationRepository(reopened).find("c").orElseThrow();
+            assertThat(restored.approvalPolicy()).isEqualTo(RunApprovalPolicy.ASK_BEFORE_RUN);
+            assertThat(restored.reasoningEffort()).isEqualTo(ReasoningEffort.LOW);
         }
     }
 

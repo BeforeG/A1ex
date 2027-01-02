@@ -3,14 +3,14 @@ package io.a1ex.server.api;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.a1ex.agent.AgentHarnessService;
-import io.a1ex.agent.NotificationBus;
-import io.a1ex.common.event.AgentStreamEvent.ApprovalRequired;
 import io.a1ex.common.error.*;
 import io.a1ex.common.model.*;
 import io.a1ex.common.util.Ids;
 import io.a1ex.llm.AdaptiveContextManager;
+import io.a1ex.server.service.SseStreams;
 import io.a1ex.storage.repo.*;
 import io.a1ex.tools.ToolPolicyEngine;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import org.springframework.http.*;
@@ -32,13 +32,12 @@ public class ConversationController {
     private final WorkspaceRepository workspaces;
     private final AdaptiveContextManager contexts;
     private final AgentHarnessService agent;
+    private final SseStreams streams;
     private final ToolPolicyEngine policy;
-    private final NotificationBus notifications;
 
     public ConversationController(ConversationRepository chats, MessageRepository messages, ProviderRepository providers,
                                   PersonaRepository personas, WorkspaceRepository workspaces, AdaptiveContextManager contexts,
-                                  AgentHarnessService agent, ToolPolicyEngine policy, NotificationBus notifications) {
-        this.notifications = notifications;
+                                  AgentHarnessService agent, ToolPolicyEngine policy, SseStreams streams) {
         this.chats = chats;
         this.messages = messages;
         this.providers = providers;
@@ -46,13 +45,15 @@ public class ConversationController {
         this.workspaces = workspaces;
         this.contexts = contexts;
         this.agent = agent;
+        this.streams = streams;
         this.policy = policy;
     }
 
     public record Detail(@JsonUnwrapped Conversation conversation, List<ChatMessage> messages, int contextWindow,
                          int softThreshold) {}
     public record Input(@NotBlank String content, List<String> attachmentDocIds, boolean planMode,
-                        Boolean enableTools, Boolean enableRag) {}
+                        Boolean enableTools, Boolean enableRag, RunApprovalPolicy approvalPolicy,
+                        ReasoningEffort reasoningEffort, String clientRequestId) {}
 
     @GetMapping("/conversations")
     Items<Conversation> list(@RequestParam(required = false) String workspaceId,
@@ -88,6 +89,16 @@ public class ConversationController {
         return node.get(key).asText();
     }
 
+    private static <T extends Enum<T>> T option(JsonNode node, String name, Class<T> type, T previous) {
+        if (!node.has(name)) return previous;
+        String value = field(node, name, null);
+        try {
+            return value == null ? null : Enum.valueOf(type, value);
+        } catch (IllegalArgumentException e) {
+            throw new ValidationException("Invalid " + name);
+        }
+    }
+
     private Conversation save(JsonNode body, Conversation old) {
         if (!body.isObject()) throw new ValidationException("Expected conversation settings");
         String provider = field(body, "providerId", old == null ? null : old.providerId());
@@ -112,13 +123,18 @@ public class ConversationController {
             }
         }
         if (body.has("archived") && !body.get("archived").isBoolean()) throw new ValidationException("Invalid archived flag");
+        var policyMode = option(body, "approvalPolicy", RunApprovalPolicy.class, old == null ? null : old.approvalPolicy());
+        boolean modelChanged = old == null || !p.id().equals(old.providerId()) || !Objects.equals(model, old.modelId());
+        var effort = option(body, "reasoningEffort", ReasoningEffort.class, modelChanged ? null : old.reasoningEffort());
+        if (effort != null && !contexts.supports(p, model, effort)) throw new ValidationException("当前模型不支持所选思考强度");
         var c = new Conversation(old == null ? Ids.next() : old.id(), title, workspace, p.id(),
                 model == null ? p.defaultModel() : model, persona, collections, old == null ? null : old.summaryText(),
                 old == null ? null : old.summaryUpToMsgId(), old == null ? 0 : old.estimatedTokens(),
                 old == null ? 0 : old.compactedCount(), body.path("archived").asBoolean(old != null && old.archived()),
-                old == null ? now : old.createdAt(), now);
+                old == null ? now : old.createdAt(), now, policyMode, effort);
         chats.save(c);
-        if (old != null && !Objects.equals(workspace, old.workspaceId())) policy.forget(c.id());
+        if (old != null && (!Objects.equals(workspace, old.workspaceId()) || old.approvalPolicy() != policyMode
+                || modelChanged)) policy.forget(c.id());
         return c;
     }
 
@@ -141,23 +157,42 @@ public class ConversationController {
     }
 
     @PostMapping(value = "/conversations/{id}/messages/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    SseEmitter stream(@PathVariable String id, @RequestBody @Valid Input input) {
-        var emitter = new SseEmitter(600_000L);
+    SseEmitter stream(@PathVariable String id, @RequestBody @Valid Input input, HttpServletResponse response) {
+        var emitter = new RunEmitter();
         var turn = new AgentHarnessService.Turn(input.content(), input.attachmentDocIds(), input.planMode(),
-                !Boolean.FALSE.equals(input.enableTools()), !Boolean.FALSE.equals(input.enableRag()));
-        String run = agent.runTurn(id, turn, event -> {
+                !Boolean.FALSE.equals(input.enableTools()), !Boolean.FALSE.equals(input.enableRag()),
+                input.approvalPolicy(), input.reasoningEffort(), input.clientRequestId());
+        agent.runTurn(id, turn, event -> emitter.publish(SseEmitter.event()
+                .name(event.eventName()).data(event, MediaType.APPLICATION_JSON)), emitter::complete, (run, cancel) -> {
+            streams.registerTurn(emitter);
+            response.setHeader("X-Run-Id", run);
+            emitter.bind(cancel);
+        }, () -> emitter.publish(SseEmitter.event().comment("ping")));
+        return emitter;
+    }
+
+    private static final class RunEmitter extends SseEmitter {
+        private Runnable cancel;
+
+        RunEmitter() {
+            super(600_000L);
+        }
+
+        void bind(Runnable cancel) {
+            this.cancel = cancel;
+            onTimeout(cancel);
+            onError(error -> cancel.run());
+            onCompletion(cancel);
+        }
+
+        void publish(SseEventBuilder event) {
             try {
-                emitter.send(SseEmitter.event().name(event.eventName()).data(event, MediaType.APPLICATION_JSON));
-                if (event instanceof ApprovalRequired approval) notifications.publish("approval", approval);
+                send(event);
             } catch (IOException | IllegalStateException e) {
-                agent.cancelRun(event.runId());
+                cancel.run();
                 throw new CancellationException();
             }
-        }, emitter::complete);
-        emitter.onTimeout(() -> agent.cancelRun(run));
-        emitter.onError(error -> agent.cancelRun(run));
-        emitter.onCompletion(() -> agent.cancelRun(run));
-        return emitter;
+        }
     }
 
     @PostMapping("/runs/{runId}/cancel")

@@ -3,7 +3,6 @@ package io.a1ex.llm;
 import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.response.*;
 import dev.langchain4j.model.openai.*;
-import io.a1ex.common.error.ExternalServiceException;
 import io.a1ex.common.model.AuthMode;
 import io.a1ex.common.model.ProviderType;
 import io.a1ex.storage.ProviderCredentials;
@@ -23,7 +22,7 @@ public final class LangChain4jLlmClient implements LlmClient {
     private ProviderCredentials.Secrets secrets(Request r) {
         var value = credentials.get(r.provider().id());
         if (r.provider().authMode() == AuthMode.API_KEY && value.apiKey().isBlank()) {
-            throw new ExternalServiceException("Missing provider key");
+            throw ModelFailure.missingKey();
         }
         return value;
     }
@@ -31,7 +30,8 @@ public final class LangChain4jLlmClient implements LlmClient {
     @Override
     public String complete(Request r) {
         var key = secrets(r);
-        var builder = OpenAiChatModel.builder().baseUrl(ProviderConnectionTester.base(r.provider()))
+        var options = ReasoningOptions.forRequest(r);
+        var builder = OpenAiChatModel.builder().customParameters(options.parameters()).sendThinking(options.replay()).baseUrl(ProviderConnectionTester.base(r.provider()))
                 .modelName(r.profile().modelId()).customHeaders(key.headers()).timeout(Duration.ofSeconds(30))
                 .maxRetries(0);
         int limit = Math.min(1024, r.profile().maxOutputTokens());
@@ -40,7 +40,13 @@ public final class LangChain4jLlmClient implements LlmClient {
         if (!key.apiKey().isBlank()) builder.apiKey(key.apiKey());
         var answer = new StringBuilder();
         var split = new ThinkingStreamSplitter(answer::append, ignored -> {});
-        split.accept(Objects.toString(builder.build().chat(r.messages()).aiMessage().text(), ""));
+        try {
+            split.accept(Objects.toString(builder.build().chat(r.messages()).aiMessage().text(), ""));
+        } catch (CancellationException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw ModelFailure.classify(e);
+        }
         split.finish();
         return answer.toString();
     }
@@ -48,9 +54,10 @@ public final class LangChain4jLlmClient implements LlmClient {
     @Override
     public Result stream(Request r, Consumer<String> text, Consumer<String> thinking) {
         var key = secrets(r);
-        var builder = OpenAiStreamingChatModel.builder().baseUrl(ProviderConnectionTester.base(r.provider()))
+        var options = ReasoningOptions.forRequest(r);
+        var builder = OpenAiStreamingChatModel.builder().customParameters(options.parameters()).baseUrl(ProviderConnectionTester.base(r.provider()))
                 .modelName(r.profile().modelId()).customHeaders(key.headers()).timeout(Duration.ofMinutes(2))
-                .returnThinking(true).sendThinking(r.provider().providerType() == ProviderType.DEEPSEEK);
+                .returnThinking(true).sendThinking(options.replay());
         if (r.provider().providerType() == ProviderType.OPENAI) builder.maxCompletionTokens(r.profile().maxOutputTokens());
         else builder.maxTokens(r.profile().maxOutputTokens());
         if (!key.apiKey().isBlank()) builder.apiKey(key.apiKey());
@@ -59,7 +66,7 @@ public final class LangChain4jLlmClient implements LlmClient {
         var future = new CompletableFuture<Result>();
         var handle = new AtomicReference<StreamingHandle>();
         var split = new ThinkingStreamSplitter(text, thinking);
-        builder.build().chat(request.build(), new StreamingChatResponseHandler() {
+        var handler = new StreamingChatResponseHandler() {
             private boolean active(StreamingHandle h) {
                 handle.set(h);
                 if (!future.isDone()) return true;
@@ -85,16 +92,19 @@ public final class LangChain4jLlmClient implements LlmClient {
                         usage == null ? 0 : Objects.requireNonNullElse(usage.outputTokenCount(), 0)));
             }
             @Override public void onError(Throwable error) {
-                future.completeExceptionally(new ExternalServiceException("Model stream failed"));
+                future.completeExceptionally(ModelFailure.classify(error));
             }
-        });
+        };
         try {
+            builder.build().chat(request.build(), handler);
             return future.get(150, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new CancellationException();
-        } catch (ExecutionException | TimeoutException e) {
-            throw new ExternalServiceException("Model stream failed");
+        } catch (CancellationException e) {
+            throw e;
+        } catch (ExecutionException | TimeoutException | RuntimeException e) {
+            throw ModelFailure.classify(e);
         } finally {
             if (future.cancel(true) && handle.get() != null) handle.get().cancel();
         }

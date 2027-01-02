@@ -23,7 +23,7 @@ class AdaptiveContextManagerTest extends Fixture {
     }
 
     @Test void catalogAndFallbackRespectContextOverride() {
-        assertThat(profiles.catalog(providers.list())).hasSize(10);
+        assertThat(profiles.catalog(providers.list())).hasSize(12);
         var reasoner = profiles.resolve(providers.find("deepseek").orElseThrow(), "deepseek-reasoner");
         assertThat(reasoner.supportsReasoning() && reasoner.supportsTools()).isTrue();
         assertThat(reasoner.softThreshold()).isEqualTo((int) ((65536 - 8192) * .72));
@@ -31,6 +31,21 @@ class AdaptiveContextManagerTest extends Fixture {
                 "http://localhost", "custom", Map.of(), 2048, true, false), null);
         assertThat(custom.contextWindow()).isEqualTo(2048);
         assertThat(custom.maxOutputTokens()).isLessThan(2048);
+    }
+
+    @Test void previousToolTurnsAreSummarizedWithoutInventingMessagePairs() {
+        var manager = manager((r, t, h) -> { throw new AssertionError(); });
+        var call = new ToolCallRecord("c1", "manage_schedule", "private-args", ToolRiskLevel.MUTATING,
+                true, "private-output", 80, 30);
+        messages.save(new ChatMessage("m7", "c", MessageRole.ASSISTANT, "done", "private-thinking",
+                List.of(call), List.of(), 1, 1, Instant.now()));
+        var c = manager.conversation("c");
+        assertThat(manager.assemble(c, "", "").prompt().toString()).contains("manage_schedule (ok)").doesNotContain("private");
+        var changed = new Conversation("c", c.title(), null, "deepseek", "deepseek-reasoner",
+                null, null, null, null, 0, 0, false, c.createdAt(), c.updatedAt());
+        var prompt = manager.assemble(changed, "", "").prompt();
+        assertThat(prompt.toString()).contains("manage_schedule (ok)").doesNotContain("private");
+        assertThat(prompt).noneMatch(m -> m instanceof dev.langchain4j.data.message.AiMessage);
     }
 
     @Test void rollingSummaryTracksUncompactedHalfAndInjectsLayers() {

@@ -2,6 +2,11 @@ package io.a1ex.llm;
 
 import com.sun.net.httpserver.HttpServer;
 import dev.langchain4j.data.message.UserMessage;
+import dev.langchain4j.data.message.ToolExecutionResultMessage;
+import com.fasterxml.jackson.databind.JsonNode;
+import io.a1ex.common.util.JsonCodec;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import io.a1ex.common.model.*;
 import io.a1ex.storage.ProviderCredentials;
 import org.junit.jupiter.api.*;
@@ -97,6 +102,69 @@ class ProviderConnectionTesterTest extends Fixture {
         assertThat(thought.toString()).isEqualTo("whyabc");
         assertThat(result.promptTokens()).isEqualTo(9);
         assertThat(result.completionTokens()).isEqualTo(4);
+    }
+
+    @Test void deepSeekReplaysOnlyActualReasoningAndMatchingToolIds() {
+        var p = config(ProviderType.DEEPSEEK);
+        credentials.save(p, new ProviderCredentials.Secrets("sk-fake", Map.of()));
+        var bodies = new java.util.concurrent.CopyOnWriteArrayList<JsonNode>();
+        http.createContext("/v1/chat/completions", ex -> {
+            bodies.add(JsonCodec.read(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8), JsonNode.class));
+            String data = """
+                    data: {"choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"sample"}}]}
+
+                    data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call1","type":"function","function":{"name":"current_time","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}
+
+                    data: [DONE]
+
+                    """;
+            byte[] bytes = data.getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().set("Content-Type", "text/event-stream");
+            ex.sendResponseHeaders(200, bytes.length);
+            ex.getResponseBody().write(bytes);
+            ex.close();
+        });
+        var client = new LangChain4jLlmClient(credentials);
+        var profile = registry.resolve(p, "deepseek-flash");
+        var tool = dev.langchain4j.agent.tool.ToolSpecification.builder().name("current_time").description("time").build();
+        var user = UserMessage.from("time");
+        var first = client.stream(new LlmClient.Request(p, profile, List.of(user), List.of(tool), ReasoningEffort.LOW),
+                s -> {}, s -> {}).message();
+        var reply = ToolExecutionResultMessage.from(first.toolExecutionRequests().getFirst(), "12:34");
+        for (var effort : List.of(ReasoningEffort.LOW, ReasoningEffort.OFF)) {
+            client.stream(new LlmClient.Request(p, profile, List.of(user, first, reply), List.of(tool), effort),
+                    s -> {}, s -> {});
+        }
+        var second = bodies.get(1);
+        assertThat(second.path("max_tokens").asInt()).isEqualTo(8192);
+        assertThat(second.at("/thinking/type").asText()).isEqualTo("enabled");
+        assertThat(second.path("reasoning_effort").asText()).isEqualTo("low");
+        assertThat(second.at("/messages/1/reasoning_content").asText()).isEqualTo("sample");
+        assertThat(second.at("/messages/1/tool_calls/0/id").asText()).isEqualTo("call1");
+        assertThat(second.at("/messages/2/tool_call_id").asText()).isEqualTo("call1");
+        assertThat(bodies.getLast().at("/thinking/type").asText()).isEqualTo("disabled");
+        assertThat(bodies.getLast().toString()).doesNotContain("reasoning_content", "reasoning_effort");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"400,false,参数", "401,false,密钥", "402,false,额度", "429,true,频繁", "503,true,异常"})
+    void classifiesHttpErrorsWithoutResponseBody(int status, boolean retry, String expected) {
+        var p = config(ProviderType.DEEPSEEK);
+        credentials.save(p, new ProviderCredentials.Secrets("sk-fake", Map.of()));
+        http.createContext("/v1/chat/completions", ex -> {
+            byte[] bytes = "{\"error\":{\"message\":\"bad reasoning_content sk-fake private\"}}".getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(status, bytes.length);
+            ex.getResponseBody().write(bytes);
+            ex.close();
+        });
+        var req = new LlmClient.Request(p, registry.resolve(p, "deepseek-chat"), List.of(UserMessage.from("a")), List.of());
+        assertThatThrownBy(() -> new LangChain4jLlmClient(credentials).stream(req, s -> {}, s -> {}))
+                .isInstanceOfSatisfying(ModelFailure.class, failure -> {
+                    assertThat(failure.getMessage()).contains(expected).doesNotContain("private", "sk-fake");
+                    assertThat(failure.httpStatus()).isEqualTo(status);
+                    assertThat(failure.retryable()).isEqualTo(retry);
+                    assertThat(failure.getCause()).isNull();
+                });
     }
 
     @Test void localAndSubscriptionModelsDoNotRequireAnApiKey() {

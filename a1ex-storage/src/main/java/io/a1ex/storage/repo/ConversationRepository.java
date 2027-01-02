@@ -19,22 +19,26 @@ public final class ConversationRepository {
         rows = new JdbcTable<>(jdbc, "conversations",
                 "id, title, workspace_id, provider_id, model_id, persona_id, rag_collection_ids, " +
                 "summary_text, summary_up_to_msg_id, estimated_tokens, compacted_count, archived, " +
-                "created_at, updated_at",
+                "created_at, updated_at, approval_policy, reasoning_effort",
                 ConversationRepository::read, v -> new Object[]{
                     v.id(), v.title(), v.workspaceId(), v.providerId(), v.modelId(), v.personaId(),
                     v.ragCollectionIds(), v.summaryText(), v.summaryUpToMsgId(), v.estimatedTokens(),
-                    v.compactedCount(), v.archived(), v.createdAt(), v.updatedAt()
+                    v.compactedCount(), v.archived(), v.createdAt(), v.updatedAt(), v.approvalPolicy(), v.reasoningEffort()
                 });
     }
 
     private static Conversation read(ResultSet r) throws SQLException {
+        String policy = r.getString("approval_policy");
+        String effort = r.getString("reasoning_effort");
         return new Conversation(
                 r.getString("id"), r.getString("title"), r.getString("workspace_id"),
                 r.getString("provider_id"), r.getString("model_id"), r.getString("persona_id"),
                 JsonCodec.read(r.getString("rag_collection_ids"), new TypeReference<>() {}),
                 r.getString("summary_text"), r.getString("summary_up_to_msg_id"),
                 r.getInt("estimated_tokens"), r.getInt("compacted_count"), r.getBoolean("archived"),
-                Jdbc.instant(r.getString("created_at")), Jdbc.instant(r.getString("updated_at")));
+                Jdbc.instant(r.getString("created_at")), Jdbc.instant(r.getString("updated_at")),
+                policy == null ? null : RunApprovalPolicy.valueOf(policy),
+                effort == null ? null : ReasoningEffort.valueOf(effort));
     }
 
     public void save(Conversation value) {

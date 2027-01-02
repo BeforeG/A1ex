@@ -1,6 +1,7 @@
 package io.a1ex.server.api;
 
-import org.springframework.core.io.ClassPathResource;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.Resource;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
@@ -14,18 +15,19 @@ import java.nio.charset.StandardCharsets;
  */
 @Controller
 public class SpaController {
+    private final Resource resource;
+
+    public SpaController(@Value("classpath:static/index.html") Resource resource) {
+        this.resource = resource;
+    }
 
     @GetMapping(value = {"/", "/chat", "/briefings", "/workspace", "/memory", "/rag", "/life", "/settings"})
     public ResponseEntity<String> index() throws IOException {
-        var resource = new ClassPathResource("static/index.html");
-        if (!resource.exists()) {
+        if (!resource.exists()) return ResponseEntity.notFound().build();
+        try (var in = resource.getInputStream()) {
             return ResponseEntity.ok()
-                    .contentType(MediaType.TEXT_HTML)
-                    .body("<!doctype html><html><body><h2>A1ex Backend Running</h2><p>Frontend not bundled. Run <code>npm run build</code> in <code>web/</code> or start Vite dev server.</p></body></html>");
+                    .contentType(MediaType.parseMediaType("text/html;charset=UTF-8"))
+                    .body(new String(in.readAllBytes(), StandardCharsets.UTF_8));
         }
-        String html = new String(resource.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        return ResponseEntity.ok()
-                .contentType(MediaType.parseMediaType("text/html;charset=UTF-8"))
-                .body(html);
     }
 }

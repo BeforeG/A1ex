@@ -1,6 +1,8 @@
 package io.a1ex.common.event;
 
 import io.a1ex.common.model.MemoryLayer;
+import io.a1ex.common.model.ReasoningEffort;
+import io.a1ex.common.model.RunApprovalPolicy;
 import io.a1ex.common.model.RagCitation;
 import io.a1ex.common.model.ToolRiskLevel;
 import java.util.List;
@@ -29,7 +31,8 @@ public sealed interface AgentStreamEvent {
     record Step(int index, String title, String status) {}
     record Insight(MemoryLayer layer, String content) {}
 
-    record RunStarted(String runId, String conversationId, String modelId, int estimatedInputTokens, int contextWindow)
+    record RunStarted(String runId, String conversationId, String modelId, int estimatedInputTokens, int contextWindow,
+                      RunApprovalPolicy approvalPolicy, ReasoningEffort reasoningEffort)
             implements AgentStreamEvent {}
 
     record Thinking(String runId, String delta)
@@ -47,7 +50,8 @@ public sealed interface AgentStreamEvent {
     record ApprovalRequired(String runId, String approvalId, String callId, String toolName, String summary, String argumentsJson, ToolRiskLevel riskLevel)
             implements AgentStreamEvent {}
 
-    record ToolCallResult(String runId, String callId, String toolName, boolean success, String outputPreview, long durationMs)
+    record ToolCallResult(String runId, String callId, String toolName, boolean success, String outputPreview,
+                          long durationMs, long approvalWaitMs)
             implements AgentStreamEvent {}
 
     record RagCitations(String runId, List<RagCitation> citations)
@@ -62,6 +66,8 @@ public sealed interface AgentStreamEvent {
     record Done(String runId, String messageId, int promptTokens, int completionTokens, int totalTokens, long latencyMs)
             implements AgentStreamEvent {}
 
-    record ErrorEvent(String runId, String code, String message)
+    enum Stage { CONTEXT, LLM, TOOL, APPROVAL, PERSIST }
+
+    record ErrorEvent(String runId, String code, String message, Stage stage, Integer httpStatus, boolean retryable)
             implements AgentStreamEvent {}
 }

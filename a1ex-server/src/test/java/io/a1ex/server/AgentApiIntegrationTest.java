@@ -25,7 +25,7 @@ import static org.springframework.http.MediaType.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties = "a1ex.rag.embedding=hashed")
+@SpringBootTest(properties = {"a1ex.rag.embedding=hashed", "a1ex.approval-heartbeat=25ms"})
 @AutoConfigureMockMvc
 @DirtiesContext
 class AgentApiIntegrationTest {
@@ -33,7 +33,16 @@ class AgentApiIntegrationTest {
     static class FakeModel {
         @Bean @Primary LlmClient offlineModel() {
             return (r, text, thinking) -> {
+                if (r.profile().modelId().equals("http-error")) {
+                    throw new dev.langchain4j.exception.HttpException(429, "sk-test raw-private-body");
+                }
                 if (!r.tools().isEmpty() && !(r.messages().getLast() instanceof ToolExecutionResultMessage)) {
+                    if (r.profile().modelId().equals("schedule-demo")) {
+                        var request = ToolExecutionRequest.builder().name("manage_schedule").id("schedule").arguments("""
+                                {"action":"create","name":"Morning","prompt":"Agenda","cronExpression":"15 7 * * 1-5"}
+                                """).build();
+                        return new LlmClient.Result(AiMessage.from(List.of(request)), 8, 3);
+                    }
                     var request = ToolExecutionRequest.builder().name("write_file").id("call")
                             .arguments("{\"path\":\"out.txt\",\"content\":\"ok\"}").build();
                     return new LlmClient.Result(AiMessage.from(List.of(request)), 8, 3);
@@ -126,11 +135,83 @@ class AgentApiIntegrationTest {
         result(post(decision).contentType(APPLICATION_JSON).content("{\"approved\":false}"), 404);
     }
 
+    @Test void composerOverridesApplyOnlyToThisTurn(@TempDir Path workspace) throws Exception {
+        String w = create("workspaces", Map.of("name", "controls", "rootPath", workspace.toString()));
+        String id = create("conversations", Map.of("workspaceId", w, "modelId", "deepseek-flash",
+                "approvalPolicy", "READ_ONLY", "reasoningEffort", "OFF"));
+        String path = API + "conversations/" + id;
+        var stream = mvc.perform(post(path + "/messages/stream").contentType(APPLICATION_JSON).accept(TEXT_EVENT_STREAM)
+                .content("""
+                        {"content":"test","clientRequestId":"my-run","approvalPolicy":"FULL_AUTO","reasoningEffort":"LOW"}
+                        """)).andExpect(request().asyncStarted()).andReturn();
+        assertThat(stream.getResponse().getHeader("X-Run-Id")).isEqualTo("my-run");
+        assertThat(finish(stream)).contains("\"approvalPolicy\":\"FULL_AUTO\"", "\"reasoningEffort\":\"LOW\"",
+                "\"approvalWaitMs\":0", "event:done").doesNotContain("event:approval_required");
+        assertThat(workspace.resolve("out.txt")).hasContent("ok");
+        var unchanged = result(get(path), 200);
+        assertThat(unchanged.get("approvalPolicy").asText()).isEqualTo("READ_ONLY");
+        assertThat(unchanged.get("reasoningEffort").asText()).isEqualTo("OFF");
+        var changed = result(patch(path).contentType(APPLICATION_JSON)
+                .content("{\"approvalPolicy\":null,\"modelId\":\"deepseek-chat\"}"), 200);
+        assertThat(changed.get("approvalPolicy").isNull()).isTrue();
+        assertThat(changed.get("reasoningEffort").isNull()).isTrue();
+        result(patch(path).contentType(APPLICATION_JSON).content("{\"reasoningEffort\":\"LOW\"}"), 400);
+        result(patch(path).contentType(APPLICATION_JSON).content("{\"approvalPolicy\":\"invalid\"}"), 400);
+    }
+
+    @Test void scheduleToolRunsThroughChatWithoutWorkspaceAndPersistsNextExecution() throws Exception {
+        String id = create("conversations", Map.of("approvalPolicy", "FULL_AUTO", "modelId", "schedule-demo"));
+        assertThat(finish(start(id, true))).contains("manage_schedule", "nextRunAt", "zoneId", "event:done")
+                .doesNotContain("event:approval_required", "event:error");
+        var task = result(get(API + "schedules"), 200).at("/items/0");
+        assertThat(task.path("cronExpression").asText()).isEqualTo("0 15 7 * * 1-5");
+        assertThat(task.path("nextRunAt").isTextual()).isTrue();
+        mvc.perform(delete(API + "schedules/" + task.path("id").asText())).andExpect(status().isNoContent());
+    }
+
+    @Test void readOnlySkipsAutomaticMemoryWritesAndFullAutoAllowsThem() throws Exception {
+        var id = create("conversations", Map.of("approvalPolicy", "READ_ONLY"));
+        for (String mode : List.of("READ_ONLY", "FULL_AUTO")) {
+            var stream = mvc.perform(post(API + "conversations/" + id + "/messages/stream")
+                    .contentType(APPLICATION_JSON).accept(TEXT_EVENT_STREAM)
+                    .content(json.writeValueAsBytes(Map.of("content", "I prefer mountain trails",
+                            "enableTools", false, "approvalPolicy", mode))))
+                    .andExpect(request().asyncStarted()).andReturn();
+            String body = finish(stream);
+            assertThat(body).contains("event:done");
+            boolean learn = mode.equals("FULL_AUTO");
+            assertThat(body.contains("event:memory_extracted")).isEqualTo(learn);
+            var memories = result(get(API + "memories").param("q", "mountain trails"), 200);
+            assertThat(memories.get("items").size()).isEqualTo(learn ? 1 : 0);
+        }
+    }
+
+    @Test void httpStatusAndStageReachSseWithoutBody() throws Exception {
+        String id = create("conversations", Map.of("modelId", "http-error"));
+        assertThat(finish(start(id, false))).contains("event:error", "\"httpStatus\":429", "\"stage\":\"LLM\"",
+                "\"retryable\":true").doesNotContain("raw-private-body", "sk-test");
+    }
+
     @Test void cancelRunUnblocksApproval() throws Exception {
         String id = create("conversations", Map.of());
         var stream = start(id, true);
         var approval = pending();
-        result(post(API + "runs/" + approval.get("runId").asText() + "/cancel"), 200);
+        var notifications = mvc.perform(get(API + "events/notifications").accept(TEXT_EVENT_STREAM))
+                .andExpect(request().asyncStarted()).andReturn();
+        var run = approval.get("runId").asText();
+        assertThat(stream.getResponse().getHeader("X-Run-Id")).isEqualTo(run);
+        long deadline = System.nanoTime() + Duration.ofSeconds(2).toNanos();
+        while (!stream.getResponse().getContentAsString().contains(":ping") && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
+        assertThat(stream.getResponse().getContentAsString()).contains(":ping");
+        result(post(API + "runs/" + run + "/cancel"), 200);
+        assertThat(result(get(API + "approvals/pending"), 200).get("total").asInt()).isZero();
+        assertThat(notifications.getResponse().getContentAsString()).contains("event:approval_resolved",
+                "\"status\":\"CANCELLED\"", "\"resolvedAt\"", approval.get("id").asText(), id, run);
+        notifications.getRequest().getAsyncContext().complete();
+        result(post(API + "approvals/" + approval.get("id").asText() + "/decision")
+                .contentType(APPLICATION_JSON).content("{\"approved\":true}"), 404);
         assertThat(finish(stream)).contains("event:error", "CANCELLED").doesNotContain("event:done");
         assertThat(result(get(API + "approvals/pending"), 200).get("total").asInt()).isZero();
     }
@@ -175,6 +256,7 @@ class AgentApiIntegrationTest {
     }
 
     @Test void registryAndCliManagement() throws Exception {
+        mvc.perform(get(API + "tools")).andExpect(jsonPath("$.items[*].name", hasItem("manage_schedule")));
         String id = create("cli-tools", Map.of("name", "version", "commandTemplate", "java -version"));
         mvc.perform(get(API + "cli-tools")).andExpect(jsonPath("$.items[*].id", hasItem(id)));
         mvc.perform(get(API + "tools")).andExpect(jsonPath("$.items[*].name", hasItem("version")));

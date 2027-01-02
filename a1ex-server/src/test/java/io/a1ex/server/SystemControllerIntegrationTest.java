@@ -2,6 +2,7 @@ package io.a1ex.server;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.a1ex.common.model.*;
+import io.a1ex.server.service.SseStreams;
 import io.a1ex.storage.repo.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -39,9 +40,26 @@ class SystemControllerIntegrationTest {
     }
 
     @Test
+    @DirtiesContext
+    void closingRefusesBothSseChannelsWithJsonErrors(@Autowired SseStreams streams) throws Exception {
+        streams.shutdown();
+        streams.shutdown();
+        mvc.perform(get("/api/v1/events/notifications").accept("text/event-stream"))
+                .andExpect(status().isServiceUnavailable()).andExpect(request().asyncNotStarted())
+                .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"));
+        mvc.perform(post("/api/v1/conversations/unused/messages/stream").accept("text/event-stream")
+                        .contentType("application/json").content("{\"content\":\"late request\"}"))
+                .andExpect(status().isServiceUnavailable()).andExpect(request().asyncNotStarted())
+                .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"));
+    }
+
+    @Test
     void healthReportsLiveStorageAndRuntime() throws Exception {
         mvc.perform(get("/api/v1/system/health"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("UP"))
+                .andExpect(jsonPath("$.service").value("a1ex"))
+                .andExpect(jsonPath("$.instanceId").isNotEmpty())
+                .andExpect(jsonPath("$.shutdownToken").doesNotExist())
                 .andExpect(jsonPath("$.version").value("1.0.0")).andExpect(jsonPath("$.javaVersion").isString())
                 .andExpect(jsonPath("$.dataDir").value(root.toRealPath().toString()))
                 .andExpect(jsonPath("$.embeddingEngine").value("hashed"))
@@ -69,6 +87,15 @@ class SystemControllerIntegrationTest {
                 .andExpect(jsonPath("$.items[0].detailJson").isString())
                 .andExpect(jsonPath("$.items[0].outcome").value("SUCCESS"))
                 .andExpect(content().string(not(containsString("private-token"))));
+    }
+
+    @Test
+    void shutdownRejectsMissingOrCrossOriginCredentials() throws Exception {
+        mvc.perform(post("/api/v1/system/shutdown").header("Host", "localhost"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/system/shutdown").header("Host", "localhost")
+                        .header("Origin", "http://localhost:5173"))
+                .andExpect(status().isForbidden());
     }
 
     @Test

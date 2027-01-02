@@ -115,7 +115,7 @@ class AssistantApiIntegrationTest {
         var collection = create("rag/collections", Map.of("name", "诗选")).get("id").asText();
         String base = "rag/collections/" + collection;
         var upload = new MockMultipartFile("file", "book.md", "text/markdown",
-                "学习唐诗可以从杜甫开始。".getBytes(StandardCharsets.UTF_8));
+                "# 阅读入门\n学习唐诗可以从杜甫开始。".getBytes(StandardCharsets.UTF_8));
         var file = call(multipart(API + base + "/documents/upload").file(upload), null, 201);
         assertThat(file.get("fileName").asText()).isEqualTo("book.md");
         Files.writeString(folder.resolve("second.txt"), "生活与旅行");
@@ -125,6 +125,8 @@ class AssistantApiIntegrationTest {
         var ids = List.of(collection);
         var hits = call(post(API + "rag/search"), Map.of("query", "唐诗", "collectionIds", ids), 200);
         assertThat(hits.at("/items/0/lexicalScore").asDouble()).isPositive();
+        assertThat(hits.at("/items/0/page").asInt()).isOne();
+        assertThat(hits.at("/items/0/section").asText()).isEqualTo("阅读入门");
         var chat = create("conversations", Map.of("ragCollectionIds", ids));
         String route = "conversations/" + chat.get("id").asText();
         var stream = mvc.perform(post(API + route + "/messages/stream").accept(TEXT_EVENT_STREAM).contentType(APPLICATION_JSON)
@@ -132,9 +134,13 @@ class AssistantApiIntegrationTest {
                 .andExpect(request().asyncStarted()).andReturn();
         stream.getAsyncResult(5000);
         var response = mvc.perform(asyncDispatch(stream)).andExpect(status().isOk()).andReturn().getResponse();
-        assertThat(response.getContentAsString()).contains("event:rag_citations", "event:memory_extracted", "event:done");
+        assertThat(response.getContentAsString(StandardCharsets.UTF_8)).contains("event:rag_citations",
+                "\"page\":1", "\"section\":\"阅读入门\"", "event:memory_extracted", "event:done");
         assertThat(prompt.get()).contains("杜甫", "协作习惯");
-        assertThat(read(route).at("/messages/1/citations/0/docName").asText()).isEqualTo("book.md");
+        var citation = read(route).at("/messages/1/citations/0");
+        assertThat(citation.get("docName").asText()).isEqualTo("book.md");
+        assertThat(citation.get("page").asInt()).isOne();
+        assertThat(citation.get("section").asText()).isEqualTo("阅读入门");
         assertThat(read("memories?q=唐诗").get("total").asInt()).isOne();
         remove("rag/documents/" + file.get("id").asText());
         remove(base);
@@ -144,11 +150,13 @@ class AssistantApiIntegrationTest {
         var res = mvc.perform(get(API + "events/notifications").accept(TEXT_EVENT_STREAM))
                 .andExpect(request().asyncStarted()).andReturn();
         var task = create("schedules", Map.of("name", "Morning", "scheduleType", "CRON",
-                "cronExpression", "0 0 8 * * *", "prompt", "Today"));
+                "cronExpression", "0 8 * * *", "prompt", "Today"));
+        assertThat(task.get("cronExpression").asText()).isEqualTo("0 0 8 * * *");
         String route = "schedules/" + task.get("id").asText();
         assertThat(read("schedules").get("total").asInt()).isOne();
         call(put(API + route), Map.of("enabled", false), 200);
         var briefing = call(post(API + route + "/run-now"), null, 200);
+        assertThat(read("schedules").at("/items/0/lastStatus").asText()).isEqualTo("LOCAL_FALLBACK");
         assertThat(briefing.get("contentMarkdown").asText()).contains("Today");
         String card = "briefings/" + briefing.get("id").asText();
         assertThat(read("briefings?unreadOnly=true").get("total").asInt()).isOne();

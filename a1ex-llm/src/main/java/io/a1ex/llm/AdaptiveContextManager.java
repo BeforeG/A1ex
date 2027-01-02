@@ -96,11 +96,25 @@ public final class AdaptiveContextManager {
         return parts.stream().filter(s -> !s.isBlank()).collect(Collectors.joining("\n"));
     }
 
+    public boolean supports(ProviderConfig provider, String model, ReasoningEffort effort) {
+        return profiles.resolve(provider, model).supportedReasoningEfforts().contains(effort);
+    }
+
     public Context assemble(Conversation c, String memory, String rag) {
         var p = (c.providerId() == null ? providers.findDefault() : providers.find(c.providerId()))
                 .orElseThrow(() -> new ValidationException("No provider configured"));
         var profile = profiles.resolve(p, c.modelId());
         return render(p, profile, identity(c) + "\n" + memory + "\n" + rag, c.summaryText(), active(c));
+    }
+
+    // Persisted answers are flattened across model steps. Never invent a tool_call_id or
+    // replay concatenated private reasoning as though it belonged to a single assistant step.
+    private static String historyText(ChatMessage message) {
+        if (message.toolCalls().isEmpty()) return message.content();
+        String tools = message.toolCalls().stream()
+                .map(call -> call.toolName() + (call.success() ? " (ok)" : " (failed)"))
+                .collect(Collectors.joining(", "));
+        return "[Previous tools: " + trim(tools, 512) + "]\n" + message.content();
     }
 
     private Context render(ProviderConfig p, ModelProfile profile, String layers, String summary, List<ChatMessage> rows) {
@@ -110,7 +124,7 @@ public final class AdaptiveContextManager {
         int tokens = 4 + TokenEstimator.estimate(system);
         var prompt = new ArrayList<dev.langchain4j.data.message.ChatMessage>();
         for (var m : rows.reversed()) {
-            String content = m.role() == MessageRole.TOOL ? trim(m.content(), profile.maxToolResultChars()) : m.content();
+            String content = m.role() == MessageRole.TOOL ? trim(m.content(), profile.maxToolResultChars()) : historyText(m);
             if (content.isBlank()) continue;
             if (m.role() == MessageRole.TOOL) content = "Tool result: " + content;
             if (m.role() == MessageRole.SYSTEM) content = "Context: " + content;
@@ -119,7 +133,10 @@ public final class AdaptiveContextManager {
             String fitted = fit(content, available);
             if (fitted.isBlank()) break;
             prompt.addFirst(switch (m.role()) {
-                case ASSISTANT -> AiMessage.from(fitted);
+                case ASSISTANT -> profile.supportsReasoning()
+                        && (p.providerType() == ProviderType.DEEPSEEK || p.providerType() == ProviderType.KIMI)
+                        ? UserMessage.from("[Quoted earlier assistant response]\n" + fitted)
+                        : AiMessage.from(fitted);
                 case USER, TOOL, SYSTEM -> UserMessage.from(fitted);
             });
             tokens += 4 + TokenEstimator.estimate(fitted);
@@ -144,7 +161,7 @@ public final class AdaptiveContextManager {
         }
         var old = rows.subList(0, count);
         String input = Objects.toString(c.summaryText(), "") + "\n" + old.stream()
-                .map(m -> m.role() + ": " + trim(m.content(), 1500)).collect(Collectors.joining("\n"));
+                .map(m -> m.role() + ": " + trim(historyText(m), 1500)).collect(Collectors.joining("\n"));
         input = fit(input, Math.max(1, before.profile().softThreshold() - 48));
         String summary;
         try {

@@ -17,7 +17,16 @@ public record Conversation(
         int compactedCount,
         boolean archived,
         Instant createdAt,
-        Instant updatedAt) {
+        Instant updatedAt,
+        RunApprovalPolicy approvalPolicy,
+        ReasoningEffort reasoningEffort) {
+    public Conversation(String id, String title, String workspaceId, String providerId, String modelId,
+                        String personaId, List<String> ragCollectionIds, String summaryText, String summaryUpToMsgId,
+                        int estimatedTokens, int compactedCount, boolean archived, Instant createdAt, Instant updatedAt) {
+        this(id, title, workspaceId, providerId, modelId, personaId, ragCollectionIds, summaryText,
+                summaryUpToMsgId, estimatedTokens, compactedCount, archived, createdAt, updatedAt, null, null);
+    }
+
     public Conversation {
         ragCollectionIds = ragCollectionIds == null ? List.of() : List.copyOf(ragCollectionIds);
     }

@@ -20,7 +20,12 @@ public final class HybridRagService {
     public record DocumentView(String id, String collectionId, String fileName, String sourcePath, String mediaType,
                                int charCount, int chunkCount, Instant createdAt) {}
     public record Hit(String chunkId, String docId, String docName, int chunkIndex, String content,
-                      double rrfScore, double vectorScore, double lexicalScore) {}
+                      double rrfScore, double vectorScore, double lexicalScore, Integer page, String section) {
+        public Hit(String chunkId, String docId, String docName, int chunkIndex, String content,
+                   double rrfScore, double vectorScore, double lexicalScore) {
+            this(chunkId, docId, docName, chunkIndex, content, rrfScore, vectorScore, lexicalScore, null, null);
+        }
+    }
 
     private final SqliteDatabase db;
     private final RagRepository repo;
@@ -207,7 +212,7 @@ public final class HybridRagService {
         for (var chunk : ranked) scores.merge(chunk.id(), 1.0 / (60 + ++rank), Double::sum);
         return chunks.stream().filter(c -> scores.containsKey(c.id()))
                 .map(c -> new Hit(c.id(), c.docId(), docs.get(c.docId()).name(), c.chunkIndex(), c.content(),
-                        scores.get(c.id()), vector.get(c.id()), lexical.getOrDefault(c.id(), 0.0)))
+                        scores.get(c.id()), vector.get(c.id()), lexical.getOrDefault(c.id(), 0.0), c.page(), c.section()))
                 .sorted(Comparator.comparingDouble(Hit::rrfScore).reversed().thenComparing(Hit::chunkId))
                 .limit(topK).toList();
     }

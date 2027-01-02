@@ -10,9 +10,12 @@ import io.a1ex.storage.repo.ProviderRepository;
 import io.a1ex.tools.LifeSecretaryService;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 public final class BriefingComposer {
+    private static final DateTimeFormatter ALARM_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.ROOT);
     private final LifeSecretaryService life;
     private final UserProfileService profile;
     private final HybridRagService rag;
@@ -33,27 +36,36 @@ public final class BriefingComposer {
         this.models = models;
     }
 
-    public String compose(ScheduledTask task, LocalDate today) {
-        String local = local(task, today);
+    public record Composition(String text, boolean fallback) {}
+
+    public Composition compose(ScheduledTask task, LocalDate today) {
+        return compose(task, today, ZoneId.systemDefault());
+    }
+
+    public Composition compose(ScheduledTask task, LocalDate today, ZoneId zone) {
+        String local = local(task, today, zone);
+        var fallback = new Composition(local, true);
         var selected = task.providerId() == null ? providers.findDefault() : providers.find(task.providerId());
-        if (selected.isEmpty() || !selected.get().enabled()) return local;
+        if (selected.isEmpty() || !selected.get().enabled()) return fallback;
         var provider = selected.get();
         try {
             var secret = credentials.get(provider.id());
-            if (secret.apiKey().isBlank() && secret.headers().isEmpty()) return local;
+            if (provider.authMode() == AuthMode.API_KEY && secret.apiKey().isBlank()) return fallback;
             var profile = models.resolve(provider, task.modelId());
             var request = new LlmClient.Request(provider, profile, List.of(
                     SystemMessage.from("根据用户要求和本地资料撰写简洁的 Markdown 简报。保留具体日期和金额，不虚构事实。"),
                     UserMessage.from(AdaptiveContextManager.trim(local, Math.min(12000, profile.softThreshold())))), List.of());
             String result = client.complete(request);
-            if (result != null && !result.isBlank()) return result;
+            if (result != null && !result.isBlank()) return new Composition(result, false);
+        } catch (java.util.concurrent.CancellationException cancelled) {
+            throw cancelled;
         } catch (RuntimeException ignored) {
             // No provider diagnostics or credentials are embedded in the local briefing.
         }
-        return local;
+        return fallback;
     }
 
-    private String local(ScheduledTask task, LocalDate today) {
+    private String local(ScheduledTask task, LocalDate today, ZoneId zone) {
         var out = new StringBuilder("# ").append(task.name()).append(" · ").append(today)
                 .append("\n\n").append(task.prompt()).append("\n\n## 接下来可以做什么\n");
         var plans = life.plans().stream().filter(p -> p.progress() < 100)
@@ -69,7 +81,7 @@ public final class BriefingComposer {
         }
         life.alarms().stream().filter(a -> Set.of("ACTIVE", "SNOOZED").contains(a.status())).limit(4)
                 .forEach(a -> out.append("- 提醒：").append(a.title()).append(" · ")
-                        .append(a.triggerAt().atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()).append("\n"));
+                        .append(ALARM_TIME.format(a.triggerAt().atZone(zone))).append("\n"));
         out.append("\n## 关注的价格\n");
         var prices = life.prices();
         if (prices.isEmpty()) out.append("暂无跟踪商品。\n");

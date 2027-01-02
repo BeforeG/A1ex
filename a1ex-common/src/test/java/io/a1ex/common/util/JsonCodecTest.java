@@ -2,6 +2,7 @@ package io.a1ex.common.util;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import io.a1ex.common.event.AgentStreamEvent;
+import io.a1ex.common.model.RagCitation;
 import org.junit.jupiter.api.Test;
 import java.time.Instant;
 import java.util.List;
@@ -17,6 +18,16 @@ class JsonCodecTest {
                 new TypeReference<>() {});
         assertThat(JsonCodec.write(examples)).isEqualTo("[{\"time\":\"2026-01-01T00:00:00Z\"}]");
         assertThatThrownBy(() -> JsonCodec.read("{", Example.class)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void legacyCitationsHaveNoInventedPageOrHeading() {
+        var citation = JsonCodec.read("""
+                {"docId":"doc","docName":"notes","chunkIndex":3,"score":0.5,"snippet":"text"}
+                """, RagCitation.class);
+        assertThat(citation.page()).isNull();
+        assertThat(citation.section()).isNull();
+        assertThat(citation.chunkIndex()).isEqualTo(3);
     }
 
     @Test
